@@ -29,6 +29,7 @@ internal sealed class NoteTextEditor : RichTextBox
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
 
+        text = NormalizeNewlines(text, ref strikes, ref highlights, ref bolds);
         var paragraph = NewParagraph();
         Document = new FlowDocument(paragraph) { PagePadding = new Thickness(0) };
         int start = 0;
@@ -223,9 +224,33 @@ internal sealed class NoteTextEditor : RichTextBox
 
     private static Paragraph NewParagraph() => new() { Margin = new Thickness(0) };
 
+    private static string NormalizeNewlines(string text, ref NoteStrikeRange[]? strikes,
+        ref NoteHighlightRange[]? highlights, ref NoteBoldRange[]? bolds)
+    {
+        // All BCL line terminators become one LF; only CRLF removes a UTF-16
+        // position. Keep the CR's logical break and collapse its following LF.
+        var removed = new List<int>();
+        for (int i = 1; i < text.Length; i++) if (text[i] == '\n' && text[i - 1] == '\r') removed.Add(i);
+        if (removed.Count != 0)
+        {
+            int Map(int offset)
+            {
+                int index = removed.BinarySearch(offset);
+                return offset - (index >= 0 ? index : ~index);
+            }
+            strikes = strikes?.Select(range => new NoteStrikeRange(Map(range.Start), Map(range.Start + range.Length) - Map(range.Start)))
+                .Where(range => range.Length > 0).ToArray();
+            highlights = highlights?.Select(range => new NoteHighlightRange(Map(range.Start), Map(range.Start + range.Length) - Map(range.Start), range.Color))
+                .Where(range => range.Length > 0).ToArray();
+            bolds = bolds?.Select(range => new NoteBoldRange(Map(range.Start), Map(range.Start + range.Length) - Map(range.Start)))
+                .Where(range => range.Length > 0).ToArray();
+        }
+        return text.ReplaceLineEndings("\n");
+    }
+
     private static void AddText(Paragraph paragraph, string text, bool struck)
     {
-        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var lines = text.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0) paragraph.Inlines.Add(new LineBreak());
