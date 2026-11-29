@@ -47,7 +47,7 @@ public partial class MainWindow : Window
     internal MainWindow(bool deferNoteVisuals)
     {
         InitializeComponent();InitializePanelMotion();InitializeNotes(deferNoteVisuals);InitializeSizing();Activated+=(_,_)=>{Place();if(IsLoaded&&!App.IsSandbox&&DateTime.UtcNow-_lastUpdateCheck>TimeSpan.FromMinutes(15))_=CheckOnlineUpdateAsync(false);};
-        SourceInitialized+=(_,_)=>UiMotion.PrepareWindow(this);
+        SourceInitialized+=(_,_)=>{UiMotion.PrepareWindow(this);_presentation.Mask();};
         UpdatePinButton();
         _updateTimer.Tick+=(_,_)=>_=CheckOnlineUpdateAsync(false);
         Closed+=(_,_)=>_updateTimer.Stop();
@@ -113,7 +113,7 @@ public partial class MainWindow : Window
             }
         }
     }
-    public void ShowPanel() { EnsurePanelContent();bool reverse=_hidePending;WindowState=WindowState.Normal;Show();Place();if(reverse)OpenPanelMotion();Activate(); }
+    public void ShowPanel() { if(WindowState==WindowState.Minimized||!IsVisible)_presentation.Mask();EnsurePanelContent();bool reverse=_hidePending;WindowState=WindowState.Normal;Show();Place();if(reverse)OpenPanelMotion();Activate(); }
     public void TogglePanel(){if(_hidePending)ShowPanel();else if(WindowState==WindowState.Normal&&IsVisible)BeginHidePanel();else ShowPanel();}
     private void OnStateChanged(object? sender,EventArgs e) { if(WindowState!=WindowState.Minimized){Place();if(IsLoaded||ContentParked)OpenPanelMotion();}else {FinishPanelMotion();UiMotion.CancelAll();ScheduleIdleRelease();} }
     private void OnDeactivated(object? sender,EventArgs e)

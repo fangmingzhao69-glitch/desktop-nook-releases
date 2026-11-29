@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 namespace DesktopNook.App;
 internal static class MotionVisibilityVerification
 {
-    private sealed class NeutralBackdrop : IDisposable
+    internal sealed class NeutralBackdrop : IDisposable
     {
         private delegate IntPtr WindowProc(IntPtr h,uint m,IntPtr w,IntPtr l);
         private static readonly WindowProc Proc=DefWindowProc;

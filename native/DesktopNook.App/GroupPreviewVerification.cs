@@ -101,8 +101,9 @@ internal static class GroupPreviewVerification
     }
     internal static async Task RunContext(string root)
     {
-        var checks = new List<string>(); string? failure = null;
+        var checks = new List<string>(); string? failure = null; nint testMenu = 0;
         using var recovery = new NativeTaskbarGroupPreview();
+        using var appearance = new ContextAppearanceVerification(root);
         GetCursorPos(out var original);
         try
         {
@@ -119,15 +120,33 @@ internal static class GroupPreviewVerification
             await Task.Delay(700); contents = await Task.Run(() => NativeTaskbarContents.Measure(bar));
             index = contents.HasValue ? Array.IndexOf(contents.Value.AppIds, id) : -1;
             Check(index >= 0, "在胶囊稳定后读取物理图标坐标");
+            Rect prior = Rect.Empty; int stable = 0;
+            for (int wait = 0; wait < 16 && stable < 3; wait++)
+            {
+                await Task.Delay(250); contents = await Task.Run(() => NativeTaskbarContents.Measure(bar));
+                index = contents.HasValue ? Array.IndexOf(contents.Value.AppIds, id) : -1;
+                if (index < 0) continue;
+                Rect current = contents!.Value.AppButtons[index];
+                stable = current == prior ? stable + 1 : 0; prior = current;
+            }
+            if (index < 0 || stable < 3) throw new Exception("Test taskbar icon did not settle before input");
             var button = contents!.Value.AppButtons[index];
             recovery.Update(bar, contents.Value with { AppButtons = [button], AppIds = [id] });
+            Probes[0].Activate();
+            if (GetWindowRect(new WindowInteropHelper(Probes[0]).Handle, out var focusBounds))
+            {
+                SetCursorPos(focusBounds.Left + 80, focusBounds.Top + 60);
+                mouse_event(2, 0, 0, 0, 0); await Task.Delay(70); mouse_event(4, 0, 0, 0, 0);
+                await Task.Delay(150);
+            }
             SetForegroundWindow(bar);
             await Task.Delay(150);
             SetCursorPos((int)(button.Left + button.Width / 2), (int)(button.Top + button.Height / 2));
-            mouse_event(8, 0, 0, 0, 0); await Task.Delay(90); mouse_event(16, 0, 0, 0, 0);
+            await SendRight(button);
             for (int wait = 0; wait < 35 && !recovery.ContextMenus.Aligned; wait++) await Task.Delay(100);
             nint menu = recovery.ContextMenus.LastMenu;
-            if (menu == 0 || !recovery.ContextMenus.Aligned) throw new Exception(recovery.ContextMenus.Diagnostic);
+            testMenu = menu;
+            if (menu == 0 || !recovery.ContextMenus.Aligned) throw new Exception(recovery.ContextMenus.Diagnostic + "; mouse=" + recovery.Diagnostic + "; button=" + button);
             Check(true, "真实鼠标右键触发系统菜单并完成定位");
             Check(GetWindowRect(menu, out var bounds) && Math.Abs((bounds.Left + bounds.Right) / 2d -
                 (button.Left + button.Width / 2)) <= 3 && bounds.Bottom <= button.Top, "菜单位于所点图标正上方并保持原尺寸");
@@ -144,11 +163,34 @@ internal static class GroupPreviewVerification
             if (GetForegroundWindow() == menu) { keybd_event(27, 1, 0, 0); keybd_event(27, 1, 2, 0); }
             for (int wait = 0; wait < 15 && IsWindowVisible(menu) && GetForegroundWindow() == menu; wait++) await Task.Delay(80);
             Check(!IsWindowVisible(menu) || GetForegroundWindow() != menu, "Esc 关闭原生右键菜单");
+            recovery.Dispose();
+            int cloaked = 0;
+            for (int wait = 0; wait < 30; wait++)
+            {
+                DwmGetWindowAttribute(menu, 14, out cloaked, 4);
+                if (cloaked != 0) break;
+                await Task.Delay(30);
+            }
+            Check(cloaked != 0, "首帧专项仅在系统菜单隐藏后改变旧位置");
+            await Task.Delay(2200); // Let any separately installed old-version observer expire.
+            SetWindowPos(menu, 0, 20, bounds.Top, 0, 0, 0x4215); await Task.Delay(60);
+            using var firstRequest = new NativeTaskbarGroupPreview();
+            firstRequest.Update(bar, contents.Value with { AppButtons = [button], AppIds = [id] });
+            double firstRequestAt = appearance.Now;
+            SetForegroundWindow(bar); await SendRight(button);
+            for (int wait = 0; wait < 35 && !firstRequest.ContextMenus.Aligned; wait++) await Task.Delay(100);
+            Check(appearance.MisplacedWhileHidden(menu, firstRequestAt, 20),
+                "系统菜单重新激活时实际应用了故意放错的隐藏坐标，故障注入有效");
+            Check(firstRequest.ContextMenus.Aligned && appearance.FirstUncloakedAligned(menu, firstRequestAt, button),
+                "新会话首次右键在系统菜单解除隐藏前已完成定位，未显示故意放错的旧坐标");
+            if (GetForegroundWindow() == menu) { keybd_event(27, 1, 0, 0); keybd_event(27, 1, 2, 0); }
             Check(FindWindowEx(0, 0, "Shell_TrayWnd", null) == bar, "验收未重启或替换 Explorer 任务栏");
         }
         catch (Exception error) { failure = error.ToString(); }
         finally
         {
+            if (testMenu != 0 && GetForegroundWindow() == testMenu)
+            { keybd_event(27, 1, 0, 0); keybd_event(27, 1, 2, 0); await Task.Delay(80); }
             recovery.Dispose(); SetCursorPos(original.X, original.Y);
             File.WriteAllText(Path.Combine(root, "context-verification.json"), JsonSerializer.Serialize(new { success = failure is null,
                 passed = checks.Count, checks, failure }, new JsonSerializerOptions { WriteIndented = true }));
@@ -188,7 +230,25 @@ internal static class GroupPreviewVerification
     }
     internal static void PlaceBehind(Window window, Window foreground) => SetWindowPos(new WindowInteropHelper(window).Handle,
         new WindowInteropHelper(foreground).Handle, 0, 0, 0, 0, 0x13);
+    private static async Task SendRight(Rect button)
+    {
+        int x = (int)(button.Left + button.Width / 2), y = (int)(button.Top + button.Height / 2);
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+        int absoluteX = (int)Math.Round((x - vx) * 65535d / Math.Max(1, vw - 1));
+        int absoluteY = (int)Math.Round((y - vy) * 65535d / Math.Max(1, vh - 1));
+        var inputs = new[] { new TestInput { Mouse = new() { X = absoluteX, Y = absoluteY, Flags = 0xc009 } },
+            new TestInput { Mouse = new() { X = absoluteX, Y = absoluteY, Flags = 0xc011 } } };
+        SetCursorPos(x, y); await Task.Delay(160);
+        if (SendInput(1, [inputs[0]], Marshal.SizeOf<TestInput>()) != 1) throw new Exception("Native test input was not accepted");
+        await Task.Delay(70);
+        if (SendInput(1, [inputs[1]], Marshal.SizeOf<TestInput>()) != 1) throw new Exception("Native test input was not accepted");
+    }
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct TestMouse { public int X, Y; public uint Data, Flags, Time; public nuint Extra; }
+    [StructLayout(LayoutKind.Sequential)] private struct TestInput { public uint Type; public TestMouse Mouse; }
+    [DllImport("user32.dll")] private static extern uint SendInput(uint count, TestInput[] input, int size);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint handle, int attribute, out int value, int size);
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string name, string? title);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);

@@ -92,7 +92,7 @@ internal static class PanelEffectVerification
 
         async Task<PanelEffectFrame> Intermediate(PanelEffect effect)
         {
-            for (int i = 0; i < 25; i++)
+            for (int i = 0; i < 45; i++)
             {
                 await Task.Delay(16);
                 var frame = owner.PanelMotion.ActiveEffect;
@@ -106,7 +106,7 @@ internal static class PanelEffectVerification
         {
             for (int i = 0; i < 45; i++)
             {
-                if (owner.WindowState == state && !owner.PanelMotion.Active) return;
+                if (owner.WindowState == state && !owner.PanelMotion.Active && !owner.PresentationPending) return;
                 await Task.Delay(25);
             }
             throw new InvalidOperationException("窗口开合没有结束。");

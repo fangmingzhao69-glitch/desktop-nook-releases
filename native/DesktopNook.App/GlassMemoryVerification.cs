@@ -67,6 +67,7 @@ internal static class GlassMemoryVerification
         {
             using var process = Process.GetCurrentProcess(); process.Refresh();
             samples.Add(new { stage, privateBytes = process.PrivateMemorySize64, workingSet = process.WorkingSet64,
+                peakPagedBytes = process.PeakPagedMemorySize64, peakWorkingSetBytes = process.PeakWorkingSet64,
                 managedBytes = GC.GetTotalMemory(false), handles = process.HandleCount,
                 captureInstances = main.GlassMaterial?.CaptureInstances ?? 0, captureBufferBytes = main.GlassMaterial?.BufferBytes ?? 0,
                 captureRunning = main.GlassMaterial?.Running ?? false, captureSuspended = main.GlassMaterial?.CaptureSuspended ?? true,

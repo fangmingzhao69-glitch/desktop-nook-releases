@@ -23,7 +23,7 @@ internal static class MotionVerification
         var host=new Window{Content=panel,Width=180,Height=130,Left=-32000,Top=-32000,WindowStartupLocation=WindowStartupLocation.Manual,ShowInTaskbar=false,ShowActivated=false};
         int passed=0;
         void Check(bool condition,string text){if(!condition)throw new Exception(text);checks.Add(text);passed++;}
-        async Task Settle(){await Task.Delay(650);await owner.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);}
+        async Task Settle(){await Task.Delay(650);for(int i=0;i<24&&(owner.PresentationPending||owner.PanelMotion.Active);i++)await Task.Delay(25);await owner.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);}
         try
         {
             UiMotion.Configure("on");host.Show();host.UpdateLayout();await owner.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
@@ -43,7 +43,8 @@ internal static class MotionVerification
             Check(owner.PanelMotion.LastStartOrder.SequenceEqual(new[]{0,1,2,3,4}),"Closing shutters start from top to bottom");
             await Task.Delay(150);Check(owner.PanelMotion.Angles.Any(a=>a>1&&a<83),"Closing produces intermediate shutter angles through matching 2D projection");
             await Settle();Check(owner.WindowState==WindowState.Minimized&&!owner.PanelMotion.Active&&owner.PanelMotion.SnapshotBytes==0,"Completed close minimizes and releases snapshot and clocks");
-            owner.ShowPanel();Check(owner.PanelMotion.Active&&owner.PanelMotion.LastStartOrder.SequenceEqual(new[]{4,3,2,1,0}),"Opening shutters start from bottom to top");
+            owner.ShowPanel();for(int i=0;i<40&&!owner.PanelMotion.Active&&owner.PresentationPending;i++)await Task.Delay(12);
+            Check(owner.PanelMotion.Active&&owner.PanelMotion.LastStartOrder.SequenceEqual(new[]{4,3,2,1,0}),"Opening shutters start from bottom to top after restored viewport preparation");
             Check(owner.PanelMotion.SnapshotBytes<=8*1024*1024+16384&&owner.PanelMotion.Failure is null,"Five strips share one bounded snapshot without graphics errors");
             await Settle();Check(!owner.PanelMotion.Active&&owner.PanelMotion.SnapshotBytes==0,"Completed opening releases active shutter resources");
             int allocations=owner.PanelMotion.BufferAllocations;
@@ -58,7 +59,7 @@ internal static class MotionVerification
             for(int n=0;n<4;n++){owner.TogglePanel();await Task.Delay(70);owner.TogglePanel();}
             await Settle();Check(owner.WindowState==WindowState.Normal&&UiMotion.ActiveClocks==0&&!owner.PanelMotion.Active,"Rapid reversed panel toggles obey the last request without delayed minimization");
             owner.BeginHidePanel();await Task.Delay(60);UiMotion.Configure("off");Check(owner.WindowState==WindowState.Minimized&&!owner.PanelMotion.Active,"Turning motion off during close commits hiding immediately");
-            owner.ShowPanel();Check(!owner.PanelMotion.Active,"Motion-off restore skips snapshots and shutters");UiMotion.Configure("on");
+            owner.ShowPanel();Check(!owner.PanelMotion.Active,"Motion-off restore skips snapshots and shutters");await Settle();UiMotion.Configure("on");
             var hwnd=new WindowInteropHelper(owner).Handle;
             SendMessage(hwnd,0x112,(IntPtr)0xf020,IntPtr.Zero);
             Check(owner.PanelMotion.Closing&&owner.WindowState==WindowState.Normal,"Native taskbar minimize command waits for closing shutters");

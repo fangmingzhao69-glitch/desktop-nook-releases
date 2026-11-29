@@ -82,7 +82,7 @@ internal sealed class GlassMaterialSurface : IDisposable
             var seen = new HashSet<nint> { handle };
             for (nint above = GetWindow(handle, 3); above != 0 && seen.Add(above) && seen.Count < 128; above = GetWindow(above, 3))
                 if (IsWindowVisible(above)) excluded.Add(above);
-            var frame = _capture.Capture(rect, excluded.ToArray());
+            var frame = _capture.Capture(rect, excluded.ToArray(), 22 * dpi);
             if (_stopPending || !_enabled || _owner.WindowState == WindowState.Minimized) return;
             Status = _capture.Status;
             if (frame is null)
@@ -94,7 +94,7 @@ internal sealed class GlassMaterialSurface : IDisposable
             _failures = 0;
             var margin = new Thickness(-(ownerRect.Left - rect.Left) / dpi, -(ownerRect.Top - rect.Top) / dpi,
                 -(rect.Right - ownerRect.Right) / dpi, -(rect.Bottom - ownerRect.Bottom) / dpi);
-            if (!ReferenceEquals(_frame, frame))
+            if (!ReferenceEquals(_frame, frame) || _capture.Status == "captured")
             {
                 _frame = frame; UpdatedFrames++; _stillFrames = 0;
                 _owner.SetGlassBackdrop(frame, margin);

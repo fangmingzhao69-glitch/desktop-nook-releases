@@ -212,6 +212,7 @@ public partial class App : Application
             if(e.Args.Contains("--brand-self-test"))Dispatcher.BeginInvoke(async()=>{var checks=new List<string>();string failure="";try{window.KeepOpenForVerification=true;await BrandVerification.Run(window,root,checks);}catch(Exception ex){failure=ex.ToString();}File.WriteAllText(Path.Combine(root,"brand-verification.json"),System.Text.Json.JsonSerializer.Serialize(new{passed=checks.Count,failure,checks}));Shutdown(failure.Length==0?0:1);},System.Windows.Threading.DispatcherPriority.Loaded);
             if (IsSandbox && e.Args.Contains("--notes-self-test")) Dispatcher.BeginInvoke(async () => await NotesVerification.Run(window, root), System.Windows.Threading.DispatcherPriority.Loaded);
             if (IsSandbox && e.Args.Contains("--features-self-test")) Dispatcher.BeginInvoke(async () => await FeatureVerification.Run(window, root), System.Windows.Threading.DispatcherPriority.Loaded);
+            if (IsSandbox && e.Args.Contains("--panel-presentation-self-test")) Dispatcher.BeginInvoke(async () => await PanelPresentationVerification.Run(window, root), System.Windows.Threading.DispatcherPriority.Loaded);
             int glassPanelMemory = Array.IndexOf(e.Args, "--glass-panel-memory-self-test");
             if (IsSandbox && glassPanelMemory >= 0 && glassPanelMemory + 2 < e.Args.Length)
                 Dispatcher.BeginInvoke(async () => await GlassMemoryVerification.RunPanel(window, root,

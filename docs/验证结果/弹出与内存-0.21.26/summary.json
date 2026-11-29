@@ -1,0 +1,38 @@
+{
+  "version": "0.21.26",
+  "date": "2026-11-29",
+  "baselineCommit": "717d475c030bd61de96220afc495e4bec10f978b",
+  "scope": "独立沙箱，Windows11单屏；旧版只添加同一诊断入口，当前工作树实现验收，发布从提交重建",
+  "checks": {
+    "capture": true,
+    "glassOpenCloseCycles": 100,
+    "motionSubset": 65,
+    "notes": 95,
+    "features": 43,
+    "ui": 175,
+    "context": 11,
+    "presentationCases": 4
+  },
+  "beforeDefects": {
+    "firstUncloakedWrongPositionReproduced": true,
+    "cornerCacheReproduced": true
+  },
+  "memory": {
+    "forcedGC": false,
+    "kernelPeakBefore40": 370622464,
+    "idleBefore40": 240001024,
+    "notGuarantee": "不承诺固定常驻降幅，像素负载估算不是总内存；同轮数闲置读数也可能上升",
+    "estimatedHeldPixelBytesBefore": 6201600,
+    "kernelPeakAfter40": 339783680,
+    "idleAfter100": 203120640,
+    "workingSetTrim": false,
+    "estimatedHeldPixelBytesAfter": 4135920,
+    "idleAfter40": 259981312
+  },
+  "dailyInstallation": {
+    "overwritten": false,
+    "version": "0.21.25.0",
+    "realContentUsedForTests": false,
+    "sha256": "E4274340510FD6AB18B3E18DC2B1F0893C58CEE391E330EDC56C696F6264D9B5"
+  }
+}

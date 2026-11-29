@@ -44,8 +44,8 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
 
     private nint OnMouse(int code, nint message, nint data)
     {
-        if (code >= 0 && (message == 0x201 || message == 0x205)) _contextMenus.Dispose();
-        if (code >= 0 && message is 0x202 or 0x205) // Button-up; never swallow native input.
+        if (code >= 0 && (message == 0x201 || message == 0x204)) _contextMenus.Cancel();
+        if (code >= 0 && message is 0x202 or 0x204 or 0x205) // Never swallow native input.
         {
             Diagnostic = "mouse-up";
             var input = Marshal.PtrToStructure<MouseInput>(data);
@@ -53,9 +53,10 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
             foreach (var (taskbar, bar) in _bars)
             {
                 int index = Array.FindIndex(bar.Buttons, rectangle => rectangle.Contains(point));
-                Diagnostic = "index:" + index;
+                Diagnostic = "index:" + index + "@" + point;
                 if (index < 0 || index >= bar.Ids.Length || string.IsNullOrEmpty(bar.Ids[index])) continue;
                 if (GetAncestor(WindowFromPoint(input.Point), 2) != taskbar) { Diagnostic = "different-window"; break; }
+                if (message == 0x204) { _revision++; _contextMenus.Prepare(taskbar, bar.Buttons[index]); break; }
                 if (message == 0x205) { _revision++; _contextMenus.Track(taskbar, bar.Buttons[index]); break; }
                 var id = bar.Ids[index];
                 var button = bar.Buttons[index];

@@ -17,10 +17,13 @@ internal sealed class GlassBackdropCapture : IDisposable
     private int _width, _height, _stride;
     private bool _reading, _hasFrame;
     private BitmapSource? _image;
+    private readonly GlassBackdropFrame _softFrame = new();
+    private int _imageWidth, _imageHeight;
+    private double _imageRadius;
     private ulong _signature;
     private nint[] _filter = [];
     private int _hostWidth, _hostHeight;
-    internal long BufferBytes => (_pixels?.LongLength ?? 0) + (_image is null ? 0 : (long)_image.PixelWidth * _image.PixelHeight * 4);
+    internal long BufferBytes => (_pixels?.LongLength ?? 0) + _softFrame.BufferBytes + (_image is null ? 0 : (long)_image.PixelWidth * _image.PixelHeight * 4);
     internal string Status { get; private set; } = "not initialized";
     internal Guid Format { get; private set; }
     internal bool Supported => _magnifier != 0;
@@ -47,7 +50,7 @@ internal sealed class GlassBackdropCapture : IDisposable
         { Status = "capture API unavailable"; }
     }
 
-    internal BitmapSource? Capture(NativeRect rect, nint[] excluded)
+    internal BitmapSource? Capture(NativeRect rect, nint[] excluded, double softenRadius = 0)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         if (GetSystemMetrics(80) != 1) { Status = "capture unavailable for this display configuration"; return null; }
@@ -78,11 +81,12 @@ internal sealed class GlassBackdropCapture : IDisposable
         ulong signature = 14695981039346656037;
         for (int p = 0; p + 3 < _pixels.Length; p += 148)
             signature = unchecked((signature ^ BitConverter.ToUInt32(_pixels, p)) * 1099511628211);
-        if (_image is not null && _image.PixelWidth == _width && _image.PixelHeight == _height && signature == _signature)
+        if (_image is not null && _imageWidth == _width && _imageHeight == _height && _imageRadius == softenRadius && signature == _signature)
         { Status = "unchanged"; return _image; }
-        var image = BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Bgra32, null, _pixels, _stride);
-        image.Freeze();
-        _image = image; _signature = signature;
+        var image = softenRadius > 0 ? _softFrame.Create(_pixels, _width, _height, _stride, softenRadius)
+            : BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Bgra32, null, _pixels, _stride);
+        if (softenRadius <= 0) image.Freeze();
+        _image = image; _signature = signature; _imageWidth = _width; _imageHeight = _height; _imageRadius = softenRadius;
         Status = "captured";
         return image;
     }
@@ -119,6 +123,7 @@ internal sealed class GlassBackdropCapture : IDisposable
         _reading = false; _hasFrame = false;
         if (_host != 0 && !_suspended) ShowWindow(_host, 0);
         _suspended = true; _pixels = null; _image = null;
+        _softFrame.Clear();
         _width = _height = _stride = 0; _signature = 0;
         Status = "suspended";
     }

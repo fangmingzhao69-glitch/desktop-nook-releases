@@ -64,9 +64,7 @@
      BorderBrush="{DynamicResource FoldEdgeBrush}" BorderThickness="1" CornerRadius="14" SnapsToDevicePixels="True">
      <Grid>
       <Grid x:Name="GlassBackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
-       <Image x:Name="GlassBackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="LowQuality">
-        <Image.Effect><BlurEffect Radius="22" KernelType="Gaussian" RenderingBias="Performance"/></Image.Effect>
-       </Image>
+       <Image x:Name="GlassBackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="LowQuality"/>
        <Rectangle x:Name="GlassBackdropTint"/>
       </Grid>
       <Border x:Name="GlassSheen" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="13" Margin="1">

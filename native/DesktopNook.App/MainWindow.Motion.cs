@@ -7,6 +7,9 @@ namespace DesktopNook.App;
 public partial class MainWindow
 {
     private ShutterMotion _shutter=null!;
+    private PanelPresentation _presentation = null!;
+    internal bool PresentationPending => _presentation.Pending;
+    internal bool PresentationMasked => _presentation.Masked;
     private bool _hidePending,_committingHide;
     private int _hideRevision;
     private readonly System.Windows.Threading.DispatcherTimer _idleRelease=new(){Interval=TimeSpan.FromSeconds(5)};
@@ -25,6 +28,7 @@ public partial class MainWindow
     internal ShutterMotion PanelMotion=>_shutter;
     private void InitializePanelMotion()
     {
+        _presentation = new PanelPresentation(this);
         _shutter=new(Surface,ShutterOverlay, PanelEffectRegions) { Style = App.Options.PanelStyle };
         IconsScroll.ScrollChanged+=(_,e)=>{if(e.VerticalChange!=0||e.HorizontalChange!=0)_shutter.InvalidateSnapshot();};
         Surface.MouseEnter+=(_,_)=>{if(!_shutter.Active&&!_hidePending&&WindowState==WindowState.Normal)_shutter.InvalidateSnapshot();};
@@ -33,7 +37,7 @@ public partial class MainWindow
         SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(MotionWindowMessage);
         UiMotion.ModeChanged+=OnMotionModeChanged;
         _idleRelease.Tick+=(_,_)=>ReleaseIdleResources();
-        Closed+=(_,_)=>{_idleRelease.Stop();UiMotion.ModeChanged-=OnMotionModeChanged;_shutter.Stop();_shutter.ReleaseBuffer();};
+        Closed+=(_,_)=>{_presentation.Dispose();_idleRelease.Stop();UiMotion.ModeChanged-=OnMotionModeChanged;_shutter.Stop();_shutter.ReleaseBuffer();};
         PreviewMouseDown+=(_,e)=>{if(_shutter.Active){FinishPanelMotion();e.Handled=true;}};
     }
     private (Rect[] Sections, Rect[] Icons) PanelEffectRegions(PanelEffect effect)
@@ -68,18 +72,27 @@ public partial class MainWindow
     {
         if(message is 0x7e or 0x2e0 or 0x1a)TaskbarPlacement.Invalidate();
         if(message is 0x7e or 0x2e0)_glassMaterial?.ResetDisplay();
+        if(message==0x112&&(wParam.ToInt64()&0xfff0)==0xf120&&WindowState==WindowState.Minimized)_presentation.Mask();
+        if(message==0x18&&wParam!=IntPtr.Zero&&WindowState==WindowState.Minimized)_presentation.Mask();
         if(message==0x112&&(wParam.ToInt64()&0xfff0)==0xf020&&!_committingHide&&!_allowExit&&UiMotion.Enabled)
         {handled=true;TogglePanel();}
         return IntPtr.Zero;
     }
-    internal void FinishPanelMotion(){_hidePending=false;_hideRevision++;_shutter.Stop();}
+    internal void FinishPanelMotion(){_hidePending=false;_hideRevision++;_shutter.Stop();if(WindowState==WindowState.Minimized)_presentation.Cancel(true);}
     private void OpenPanelMotion()
     {
         _idleRelease.Stop();EnsurePanelContent();RestoreNotesVisuals();UpdateSizingLayout();UpdateLayout();
-        _glassMaterial?.RefreshVisibility();
-        foreach(var icon in FindVisualChildren<ShellIcon>(Icons)){icon.Resume();icon.PrimeForReveal(this);}
-        _hidePending=false;_hideRevision++;_shutter.Play(true);
-        if(_shutter.Active||!UiMotion.Enabled||_shutter.Failure is not null||(Surface.IsLoaded&&Surface.IsVisible))Opacity=1;
+        bool continuing = _hidePending && _shutter.Active && Opacity > 0;
+        _hidePending=false;_hideRevision++;
+        void Start(bool animate)
+        {
+            if (WindowState == WindowState.Minimized) return;
+            _glassMaterial?.RefreshVisibility();
+            foreach(var icon in FindVisualChildren<ShellIcon>(Icons)){icon.Resume();icon.PrimeForReveal(this);}
+            if(animate)_shutter.Play(true);else _shutter.Stop();
+            Opacity=1;
+        }
+        if(continuing)Start(true);else _presentation.Queue(Start);
     }
     private void ScheduleIdleRelease()
     {
@@ -101,6 +114,7 @@ public partial class MainWindow
     {
         if(_hidePending||WindowState==WindowState.Minimized||_dragging||_interactions>0)return;
         if(!FlushNotes())return;
+        if(_presentation.Pending){_presentation.Cancel(false);CommitPanelHide();return;}
         UiMotion.CancelAll();_hidePending=true;int revision=++_hideRevision;
         _shutter.Play(false,()=>{if(_hidePending&&revision==_hideRevision)CommitPanelHide();});
     }

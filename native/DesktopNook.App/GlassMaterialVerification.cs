@@ -30,12 +30,16 @@ internal static class GlassMaterialVerification
         GroupPreviewVerification.PlaceBehind(board, main); main.Activate();
         for (int i = 0; i < 25 && main.GlassMaterial?.HasFrame != true; i++) await Task.Delay(100);
         check(main.GlassMaterial is { HasFrame: true, Running: true }, "连续玻璃使用实际后方背景，独立于前景内容绘制");
+        check(main.GlassBackdropImage.Source is BitmapSource soft && soft.PixelWidth < main.ActualWidth &&
+            main.GlassBackdropImage.Effect is null, "玻璃背景使用较小的预柔化位图，避免全尺寸模糊中间表面");
         board.Content = new Border { Background = Brushes.CadetBlue };
         await Task.Delay(1300);
         int before = main.GlassMaterial!.UpdatedFrames;
+        var backingBitmap = main.GlassBackdropImage.Source;
         board.Content = new Border { Background = Brushes.SandyBrown };
         for (int i = 0; i < 20 && main.GlassMaterial.UpdatedFrames == before; i++) await Task.Delay(100);
         check(main.GlassMaterial.UpdatedFrames > before, "后方背景改变时玻璃材质会更新");
+        check(ReferenceEquals(backingBitmap, main.GlassBackdropImage.Source), "背景变化原地更新同一位图，避免持续创建原生图片资源");
         await Task.Delay(1000);
         before = main.GlassMaterial.UpdatedFrames;
         main.SetStatus("独立沙箱：前景变化不进入背景采样");
@@ -84,6 +88,15 @@ internal static class GlassMaterialVerification
             var pixel = new byte[4]; image.CopyPixels(new Int32Rect(100, 70, 1, 1), pixel, 4, 0);
             if (Math.Abs(pixel[0] - 215) > 4 || Math.Abs(pixel[1] - 140) > 4 || Math.Abs(pixel[2] - 35) > 4)
                 throw new Exception("过滤或颜色通道不正确：" + string.Join(',', pixel));
+            var softened = capture.Capture(rect, [new WindowInteropHelper(cover).Handle], 22) ?? throw new Exception("No softened capture");
+            if (softened.PixelWidth != 120 || softened.PixelHeight != 60) throw new Exception("Background resolution was not reduced");
+            softened.CopyPixels(new Int32Rect(60, 30, 1, 1), pixel, 4, 0);
+            if (Math.Abs(pixel[0] - 215) > 4 || Math.Abs(pixel[1] - 140) > 4 || Math.Abs(pixel[2] - 35) > 4)
+                throw new Exception("Pre-softening changed a constant color or its channel order");
+            if (!ReferenceEquals(softened, capture.Capture(rect, [new WindowInteropHelper(cover).Handle], 22)))
+                throw new Exception("Unchanged softened frame was not reused");
+            capture.Suspend();
+            if (capture.BufferBytes != 0) throw new Exception("Softening buffers survived suspension");
         }
         catch (Exception error) { failure = error.ToString(); }
         finally
