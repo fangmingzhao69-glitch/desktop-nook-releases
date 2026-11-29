@@ -14,6 +14,7 @@ internal sealed class PanelPresentation(Window owner) : IDisposable
     private readonly DispatcherTimer _timeout = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(350) };
     private Action<bool>? _ready;
     private int _frames, _stage;
+    private int _revision;
     private bool _cloaked, _disposed, _starting;
     internal bool Pending => _ready is not null || _stage != 0;
     internal bool Masked => _cloaked;
@@ -32,12 +33,17 @@ internal sealed class PanelPresentation(Window owner) : IDisposable
         Cancel(false); Mask(); _ready = ready; _frames = 0; _stage = 1;
         _rendering = (_, _) =>
         {
-            if (_starting) return;
-            if (owner.WindowState == WindowState.Minimized || !owner.IsVisible) { Cancel(true); return; }
-            if (_stage == 2) { DwmFlush(); Cancel(true); return; }
-            if (!ViewportReady()) { _frames = 0; return; }
-            if (++_frames < 2) return;
-            Start(true);
+            int revision = _revision;
+            try
+            {
+                if (_starting) return;
+                if (owner.WindowState == WindowState.Minimized || !owner.IsVisible) { Cancel(true); return; }
+                if (_stage == 2) { DwmFlush(); Cancel(true); return; }
+                if (!ViewportReady()) { _frames = 0; return; }
+                if (++_frames < 2) return;
+                Start(true);
+            }
+            catch { if (revision == _revision) Cancel(true); throw; }
         };
         CompositionTarget.Rendering += _rendering;
         _timeout.Tick -= TimedOut; _timeout.Tick += TimedOut; _timeout.Start();
@@ -56,10 +62,13 @@ internal sealed class PanelPresentation(Window owner) : IDisposable
 
     private void Start(bool animate)
     {
+        int revision = _revision;
         var action = _ready; _ready = null; _stage = 2; _timeout.Stop();
         _starting = true;
         try { action?.Invoke(animate); }
+        catch { if (revision == _revision) Cancel(true); throw; }
         finally { _starting = false; }
+        if (_disposed || revision != _revision || _stage != 2) return;
         // Allow a complete frame with the new viewport to reach the render
         // channel before uncloaking on the following rendering callback.
         owner.InvalidateVisual();
@@ -68,15 +77,22 @@ internal sealed class PanelPresentation(Window owner) : IDisposable
 
     private void TimedOut(object? sender, EventArgs args)
     {
-        if (_stage == 1 && owner.WindowState == WindowState.Normal) { owner.UpdateLayout(); Start(false); }
-        else Cancel(true);
+        int revision = _revision;
+        try
+        {
+            if (_stage == 1 && owner.WindowState == WindowState.Normal) { owner.UpdateLayout(); Start(false); }
+            else Cancel(true);
+        }
+        catch { if (revision == _revision) Cancel(true); throw; }
     }
 
     internal void Cancel(bool unmask)
     {
+        _revision++;
         if (_rendering is not null) CompositionTarget.Rendering -= _rendering;
         _rendering = null; _ready = null; _stage = 0; _timeout.Stop();
         _timeout.Interval = TimeSpan.FromMilliseconds(350);
+        if (unmask) owner.Opacity = 1;
         if (unmask && _cloaked)
         {
             int value = 0; DwmSetWindowAttribute(new WindowInteropHelper(owner).Handle, 13, ref value, 4);
