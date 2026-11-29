@@ -1,0 +1,80 @@
+{
+  "fixture": "C:\\Users\\23584\\AppData\\Local\\Temp\\Zheye-review-data-db9bd365b66b4b2d9c2c0936b06f60d4",
+  "results": [
+    {
+      "name": "null-category-id",
+      "result": {
+        "backupExists": true,
+        "backupReadable": true,
+        "reopened": false,
+        "error": "ArgumentNullException: Value cannot be null. (Parameter \u0027key\u0027)",
+        "recovered": false
+      }
+    },
+    {
+      "name": "crlf-bold-render",
+      "result": {
+        "modelAccepted": true,
+        "selected": "B",
+        "actualWeight": "Normal",
+        "expectedWeight": "Bold",
+        "actualBoldRanges": null
+      }
+    },
+    {
+      "name": "initial-note-undo",
+      "result": {
+        "canUndo": false,
+        "before": "persisted note",
+        "after": "persisted note"
+      }
+    },
+    {
+      "name": "lf-bold-control",
+      "result": {
+        "selected": "B",
+        "actualWeight": "Bold",
+        "actualBoldRanges": [
+          {
+            "Start": 2,
+            "Length": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "presentation-error-cleanup",
+      "result": {
+        "handled": 1,
+        "Opacity": 0,
+        "IsVisible": true,
+        "pending": false,
+        "masked": false,
+        "expectedVisibleOpacity": 1
+      }
+    },
+    {
+      "name": "cross-volume-parent-junction",
+      "result": {
+        "replaced": true,
+        "outsideFileRetained": false,
+        "originalFileRetained": true,
+        "copiedFileRetained": true,
+        "expectedOutsideFileRetained": true,
+        "error": "IOException: \u76EE\u5F55\u4E0D\u662F\u7A7A\u7684\u3002 : \u0027C:\\Users\\23584\\AppData\\Local\\Temp\\Zheye-review-data-db9bd365b66b4b2d9c2c0936b06f60d4\\junction-case\\source\u0027.",
+        "fixture": "C:\\Users\\23584\\AppData\\Local\\Temp\\Zheye-review-data-db9bd365b66b4b2d9c2c0936b06f60d4\\junction-case",
+        "destinationRoot": "E:/cxgj/AIgonzhuoqu/XMWJ/\u6298\u9875\u684C\u9762/native/test-results\\review-junction-c43b0b0f45b0462c8939842cf8cd2fc1"
+      }
+    },
+    {
+      "name": "pause-resume-stale-vote",
+      "result": {
+        "firstCycleWaitsForBoth": true,
+        "staleAccepted": true,
+        "secondPaused": true,
+        "pausedAfterOnlyGuestResume": false,
+        "expectedStillPaused": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "version": "0.21.27",
+  "date": "2026-11-29",
+  "reviewedCommit": "e330d58056413f434f6e3911aec86f23f68a3ad9",
+  "confirmedFindings": 5,
+  "resolvedFindings": 5,
+  "core": 72,
+  "network": 19,
+  "games": 39,
+  "ui": [
+    {
+      "report": "features-verification.json",
+      "passed": 43,
+      "success": true,
+      "caseCount": 0
+    },
+    {
+      "report": "context-verification.json",
+      "passed": 11,
+      "success": true,
+      "caseCount": 0
+    },
+    {
+      "report": "notes-verification.json",
+      "passed": 95,
+      "success": null,
+      "caseCount": 0
+    },
+    {
+      "report": "panel-presentation-verification.json",
+      "passed": null,
+      "success": true,
+      "caseCount": 4
+    },
+    {
+      "report": "review-fix-verification.json",
+      "passed": 16,
+      "success": true,
+      "caseCount": 0
+    },
+    {
+      "report": "menu-text-dpi-verification.json",
+      "passed": null,
+      "success": true,
+      "caseCount": 0
+    },
+    {
+      "report": "motion-verification.json",
+      "passed": 65,
+      "success": null,
+      "caseCount": 0
+    },
+    {
+      "report": "native-verification.json",
+      "passed": 175,
+      "success": null,
+      "caseCount": 0
+    }
+  ],
+  "motionIncludedInUiCount": true,
+  "realDesktopModified": false,
+  "dailyInstallModified": false,
+  "dailyVersion": "0.21.26.0",
+  "dailySha256": "4673B4632D33C3B4606934E69F4E6B941F81A244812A2A1BBA616E259ED7F7A9",
+  "limits": [
+    "network verified only on this host via IPv4/IPv6 loopback",
+    "physical mixed-DPI monitors not tested",
+    "source cleanup fails closed if trustworthy Windows file identity is unavailable"
+  ]
+}

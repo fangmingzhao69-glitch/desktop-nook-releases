@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "samples": [
+    {
+      "nativeDpi": 96,
+      "wpfDpi": 96,
+      "textElements": 17,
+      "formatting": "Display",
+      "textScale": 1,
+      "effectAncestors": 0
+    },
+    {
+      "nativeDpi": 96,
+      "wpfDpi": 96,
+      "textElements": 65,
+      "formatting": "Display",
+      "textScale": 1,
+      "effectAncestors": 0
+    },
+    {
+      "nativeDpi": 96,
+      "wpfDpi": 96,
+      "textElements": 134,
+      "formatting": "Display",
+      "textScale": 1,
+      "effectAncestors": 0
+    }
+  ],
+  "physicalMixedDpiMonitorsTested": false
+}
