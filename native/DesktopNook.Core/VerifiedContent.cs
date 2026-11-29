@@ -1,7 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace DesktopNook.Core;
 
@@ -9,8 +7,6 @@ namespace DesktopNook.Core;
 // copies; delete source entries individually, never recursively follow links.
 public static class VerifiedContent
 {
-    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]private static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template);
-    [DllImport("kernel32.dll",SetLastError=true)]private static extern bool SetFileInformationByHandle(SafeFileHandle handle,int kind,ref int information,uint size);
     private static FileAttributes Attributes(string path)
     {
         var value=File.GetAttributes(path);
@@ -27,7 +23,7 @@ public static class VerifiedContent
     private static string DigestDirectory(string path)
     {
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach(var stream in WindowsStreams.Names(path).Order(StringComparer.Ordinal)){hash.AppendData(Encoding.UTF8.GetBytes(stream+"\0"));using var input=File.OpenRead(path+stream);hash.AppendData(SHA256.HashData(input));}
+        foreach(var stream in WindowsStreams.Names(path).Order(StringComparer.Ordinal)){hash.AppendData(Encoding.UTF8.GetBytes(stream+"\0"));using var input=new FileStream(path+stream,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);hash.AppendData(SHA256.HashData(input));}
         return "directory:"+Convert.ToHexString(hash.GetHashAndReset());
     }
     public static SortedDictionary<string,string> Snapshot(string path)
@@ -81,7 +77,9 @@ public static class VerifiedContent
     }
     public static void MoveAcrossVolumes(string source,string destination,Action<string>? checkpoint=null)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("当前平台不提供安全的跨卷源清理，不执行删除。");
         var before=Snapshot(source);var folder=Directory.Exists(source);
+        var identities = new VerifiedSourceTree(source, before);
         var temporary=destination+".transfer-"+Guid.NewGuid().ToString("N");
         Copy(source,temporary);checkpoint?.Invoke("cross-volume-copied");
         if(!Equal(before,Snapshot(source))||!Equal(before,Snapshot(temporary)))throw new IOException("复制期间源内容变化，已保留两处副本。");
@@ -91,30 +89,17 @@ public static class VerifiedContent
         {
             var from=pair.Key.Length==0?source:Path.Combine(source,pair.Key.Replace('/',Path.DirectorySeparatorChar));
             var to=pair.Key.Length==0?destination:Path.Combine(destination,pair.Key.Replace('/',Path.DirectorySeparatorChar));
-            Attributes(from);
-            if(OperatingSystem.IsWindows())
-            {
-                // Delete through the verified inode handle, never a path that
-                // another process could replace after the final checksum.
-                using var handle=CreateFile(from,0x80010000,1,IntPtr.Zero,3,0,IntPtr.Zero);
-                if(handle.IsInvalid)throw new IOException("源文件正在使用或不可删除，已保留两处内容。",new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
-                if(DigestFile(from)!=pair.Value||DigestFile(to)!=pair.Value)throw new IOException("源或目标文件已变化，未删除该源文件。");
-                int remove=1;
-                if(!SetFileInformationByHandle(handle,4,ref remove,sizeof(int)))throw new IOException("源文件未移除，两处内容已保留。",new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
-            }
-            else
-            {
-                using var guard=new FileStream(from,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
-                if(DigestFile(from)!=pair.Value||DigestFile(to)!=pair.Value)throw new IOException("源或目标文件已变化，未删除该源文件。");
-                File.Delete(from);
-            }
+            using var guard = identities.OpenForDeletion(pair.Key, false);
+            if(DigestFile(from)!=pair.Value||DigestFile(to)!=pair.Value)throw new IOException("源或目标文件已变化，未删除该源文件。");
+            guard.Delete();
         }
         if(folder)foreach(var pair in before.Where(p=>p.Value.StartsWith("directory:",StringComparison.Ordinal)).OrderByDescending(p=>p.Key.Length))
         {
             var from=pair.Key.Length==0?source:Path.Combine(source,pair.Key.Replace('/',Path.DirectorySeparatorChar));
             var to=pair.Key.Length==0?destination:Path.Combine(destination,pair.Key.Replace('/',Path.DirectorySeparatorChar));
+            using var guard = identities.OpenForDeletion(pair.Key, true);
             if(DigestDirectory(from)!=pair.Value||DigestDirectory(to)!=pair.Value)throw new IOException("目录附加流发生变化，原目录已保留。");
-            Directory.Delete(from,false);
+            guard.Delete();
         }
         checkpoint?.Invoke("cross-volume-source-removed");
     }

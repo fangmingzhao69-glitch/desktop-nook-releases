@@ -500,6 +500,41 @@ Test("Bold spans across CRLF lines are mapped correctly and export combined form
     var exported = NotesMarkdown.Export(new NotesState(), note);
     Assert(exported.Contains("<strong>乙</strong>") && exported.Contains("&lt;&amp;"), "combined formatting is escaped");
 });
+Test("Cross-volume cleanup rejects a replaced parent junction without touching outside files", root => {
+    if (!OperatingSystem.IsWindows()) return;
+    string source = Path.Combine(root, "source"), child = Path.Combine(source, "sub"), saved = Path.Combine(source, "preserved");
+    string outside = Path.Combine(root, "outside"), destination = Path.Combine(root, "destination");
+    Directory.CreateDirectory(child); Directory.CreateDirectory(outside);
+    File.WriteAllText(Path.Combine(child, "entry.txt"), "identical fixture");
+    File.WriteAllText(Path.Combine(outside, "entry.txt"), "identical fixture");
+    bool rejected = false, replaced = false;
+    try { VerifiedContent.MoveAcrossVolumes(source, destination, stage => {
+        if (stage != "cross-volume-published") return;
+        string boundary = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
+        Assert(Path.GetFullPath(child).StartsWith(boundary, StringComparison.OrdinalIgnoreCase) &&
+            Path.GetFullPath(saved).StartsWith(boundary, StringComparison.OrdinalIgnoreCase), "fixture move stays in its root");
+        Directory.Move(child, saved);
+        var start = new System.Diagnostics.ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive"); start.ArgumentList.Add("-Command");
+        string Quote(string path) => "'" + path.Replace("'", "''") + "'";
+        start.ArgumentList.Add("$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path " + Quote(child) + " -Target " + Quote(outside) + " | Out-Null");
+        using var process = System.Diagnostics.Process.Start(start)!; process.WaitForExit();
+        Assert(process.ExitCode == 0, "test junction created"); replaced = true;
+    }); } catch (IOException) { rejected = true; }
+    Assert(replaced && rejected, "a real parent replacement is rejected");
+    Assert(File.ReadAllText(Path.Combine(outside, "entry.txt")) == "identical fixture", "outside tree file remains untouched");
+    Assert(File.Exists(Path.Combine(saved, "entry.txt")) && File.Exists(Path.Combine(destination, "sub", "entry.txt")), "original and copy retained");
+});
+Test("Cross-volume cleanup rejects a different source inode even with identical bytes", root => {
+    if (!OperatingSystem.IsWindows()) return;
+    string source = Path.Combine(root, "source.txt"), saved = Path.Combine(root, "preserved.txt"), destination = Path.Combine(root, "destination.txt");
+    File.WriteAllText(source, "same bytes"); bool rejected = false;
+    try { VerifiedContent.MoveAcrossVolumes(source, destination, stage => {
+        if (stage != "cross-volume-published") return;
+        File.Move(source, saved); File.Copy(saved, source);
+    }); } catch (IOException) { rejected = true; }
+    Assert(rejected && File.Exists(source) && File.Exists(saved) && File.Exists(destination), "new source object is never deleted by an old checksum");
+});
 var failed = results.Count(r => JsonSerializer.Serialize(r).Contains("\"passed\":false"));
 var output = args.FirstOrDefault() ?? Path.Combine(runRoot,"results.json");Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
 File.WriteAllText(output,JsonSerializer.Serialize(new{passed=results.Count-failed,failed,runRoot,checks=results},new JsonSerializerOptions{WriteIndented=true}));
