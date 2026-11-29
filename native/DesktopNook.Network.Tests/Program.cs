@@ -98,4 +98,16 @@ await Test("Obsolete board revision cannot place a free ball",async()=>
 {
     using var host=Host();using var local=GamePeer.ForHost(host);using var guest=await GamePeer.Join(host.Invitation);await local.Command("Ready");await guest.Command("Ready");await local.Command("Shot",420,100,.18);await Wait(()=>host.Snapshot().Round.Phase==RoundPhase.WhitePlacement,8000);var stale=host.Command(1,new(){Kind="Place",Room=host.Invitation.Room,Request=100,Round=1,BaseShot=0,X=420,Y=450});Assert(!stale.Accept&&host.Snapshot().Round.Phase==RoundPhase.WhitePlacement,"stale view rejected");
 });
+await Test("Resume votes cannot leak into a later pause cycle", async () => {
+    using var host = Host(); using var guest = await GamePeer.Join(host.Invitation);
+    NetPacket Send(int seat, long request, string kind) => host.Command(seat, new() { Room = host.Invitation.Room, Request = request, Kind = kind });
+    Send(0, 1, "Ready"); Send(1, 1, "Ready");
+    Send(0, 2, "Pause"); Send(1, 2, "Pause");
+    Send(0, 3, "Resume"); Assert(host.Snapshot().Round.Paused, "first current resume waits for the other player");
+    Send(1, 3, "Resume"); Assert(!host.Snapshot().Round.Paused, "both current votes continue");
+    Assert(!Send(0, 4, "Resume").Accept, "stale resume while playing is rejected even with a new request number");
+    Send(0, 5, "Pause"); Send(1, 4, "Pause"); Assert(host.Snapshot().Round.Paused, "new pause cycle starts");
+    Send(1, 5, "Resume"); Assert(host.Snapshot().Round.Paused, "old vote cannot replace the host's new consent");
+    Send(0, 6, "Resume"); Assert(!host.Snapshot().Round.Paused, "new votes from both players still continue normally");
+});
 int failed=checks.Count(c=>JsonSerializer.Serialize(c).Contains("\"passed\":false"));string output=args.FirstOrDefault()??"network-core.json";Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);File.WriteAllText(output,JsonSerializer.Serialize(new{passed=checks.Count-failed,failed,checks},new JsonSerializerOptions{WriteIndented=true}));Environment.ExitCode=failed>0?1:0;

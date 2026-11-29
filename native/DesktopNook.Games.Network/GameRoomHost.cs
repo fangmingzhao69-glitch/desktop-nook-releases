@@ -158,8 +158,21 @@ public sealed class GameRoomHost : IDisposable
                 case "Shot":
                     if(CanPlay(seat,command)&&finite&&command.Power is >=0 and <=1&&command.X is >=0 and <=1600&&command.Y is >=0 and <=900)ack.Accept=_round.Shoot(new(command.X,command.Y),command.Power);break;
                 case "Place":if(CanPlay(seat,command)&&finite)ack.Accept=_round.PlaceWhite(new(command.X,command.Y));break;
-                case "Pause":_pause[seat]=true;if(_pause.All(v=>v)){_bothPaused=true;_status="双方已同意暂停";}else _status=$"玩家 {seat+1} 请求暂停，另一方点击暂停同意";ack.Accept=true;break;
-                case "Resume":_resumeVotes[seat]=true;if(_resumeVotes.All(v=>v)){_bothPaused=false;Array.Fill(_pause,false);Array.Fill(_resumeVotes,false);_status="双方已继续";}else _status=$"玩家 {seat+1} 请求继续";ack.Accept=true;break;
+                case "Pause":
+                    _pause[seat]=true;
+                    if(_pause.All(v=>v))
+                    {
+                        if(!_bothPaused)Array.Fill(_resumeVotes,false);
+                        _bothPaused=true;_status="双方已同意暂停";
+                    }
+                    else _status=$"玩家 {seat+1} 请求暂停，另一方点击暂停同意";
+                    ack.Accept=true;break;
+                case "Resume":
+                    if(!_bothPaused)break;
+                    _resumeVotes[seat]=true;
+                    if(_resumeVotes.All(v=>v)){_bothPaused=false;Array.Fill(_pause,false);Array.Fill(_resumeVotes,false);_status="双方已继续";}
+                    else _status=$"玩家 {seat+1} 请求继续";
+                    ack.Accept=true;break;
                 case "Restart":_restart[seat]=true;if(_restart.All(v=>v)){_round.Reset(1,Invitation.Rule,2);Array.Fill(_ready,false);Array.Fill(_pause,false);Array.Fill(_resumeVotes,false);Array.Fill(_restart,false);_started=false;_bothPaused=false;_status="双方同意重开，请重新阅读规则并准备";}else _status=$"玩家 {seat+1} 请求重开，另一方点击重开同意";ack.Accept=true;break;
                 case "Leave":_ended=true;_status=$"玩家 {seat+1} 已离开，本局结束";ack.Accept=true;break;
             }
