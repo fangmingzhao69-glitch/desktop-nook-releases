@@ -135,6 +135,9 @@ public sealed class NookStore
     }
     private void Validate(NookState state)
     {
+        if (state.Categories is null || state.Items is null ||
+            state.Categories.Any(category => category is null || string.IsNullOrWhiteSpace(category.Id) || string.IsNullOrWhiteSpace(category.Name)) ||
+            state.Items.Any(item => item is null)) throw new IOException("配置分类或入口结构无效。");
         if (state.Version is not (1 or 2) || state.Categories.Count == 0 || (state.Version==1 && state.Categories[^1].Id!="uncategorized") || (state.Categories.Any(c=>c.Id=="uncategorized") && state.Categories[^1].Id!="uncategorized") || state.Categories.Select(c => c.Id).Distinct().Count() != state.Categories.Count || state.Items.Select(i => i.Id).Distinct().Count() != state.Items.Count || state.Items.Count(i => i.Kind == "recycle-bin") > 1) throw new IOException("配置结构无效。");
         foreach (var item in state.Items) { ValidateItem(item); if (!state.Categories.Any(c => c.Id == item.CategoryId)) throw new IOException("入口所属分类不存在。"); }
     }

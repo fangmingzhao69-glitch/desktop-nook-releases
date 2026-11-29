@@ -535,6 +535,21 @@ Test("Cross-volume cleanup rejects a different source inode even with identical 
     }); } catch (IOException) { rejected = true; }
     Assert(rejected && File.Exists(source) && File.Exists(saved) && File.Exists(destination), "new source object is never deleted by an old checksum");
 });
+Test("Semantically invalid category metadata falls back to a valid backup", root => {
+    foreach (var field in new[] { "Id", "Name" }) foreach (var bad in new string?[] { null, "", "   " }) {
+        string data = Path.Combine(root, Guid.NewGuid().ToString("N")), desktop = Path.Combine(data, "Desktop");
+        Directory.CreateDirectory(desktop); var store = new NookStore(Path.Combine(data, "Data"), [desktop], new SimulatedRecycleBin());
+        store.RenameCategory("office", "Renamed");
+        string path = Path.Combine(store.DataDirectory, "state.json");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        json["Categories"]![0]![field] = bad;
+        File.WriteAllText(path, json.ToJsonString()); string broken = File.ReadAllText(path);
+        var recovered = new NookStore(store.DataDirectory, [desktop], new SimulatedRecycleBin());
+        Assert(recovered.State.Categories.Any(category => category.Id == "office") && recovered.RecoveryMessages.Count > 0,
+            "invalid primary category is rejected inside the backup recovery boundary");
+        Assert(Directory.GetFiles(store.DataDirectory, "state.json.damaged-*").Any(file => File.ReadAllText(file) == broken), "broken bytes preserved");
+    }
+});
 var failed = results.Count(r => JsonSerializer.Serialize(r).Contains("\"passed\":false"));
 var output = args.FirstOrDefault() ?? Path.Combine(runRoot,"results.json");Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
 File.WriteAllText(output,JsonSerializer.Serialize(new{passed=results.Count-failed,failed,runRoot,checks=results},new JsonSerializerOptions{WriteIndented=true}));
