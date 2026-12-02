@@ -7,6 +7,7 @@ namespace DesktopNook.App;
 internal interface ITaskbarAppearanceBackend
 {
     string? Restriction { get; }
+    string? ConnectionNotice => null;
     bool NeedsDownload { get; }
     bool Running { get; }
     Task ApplyAsync(TaskbarAppearanceSettings settings, bool allowDownload);
@@ -20,6 +21,7 @@ internal sealed class TaskbarAppearanceSession(TaskbarAppearanceStore store, ITa
     internal string? Restriction => backend.Restriction;
     internal bool NeedsDownload => backend.NeedsDownload;
     internal bool Running => backend.Running;
+    internal string? ConnectionNotice => backend.ConnectionNotice;
 
     internal Task StartSavedAsync() => backend.ApplyAsync(Saved, allowDownload: false);
 

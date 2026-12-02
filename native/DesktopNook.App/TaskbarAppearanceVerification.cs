@@ -278,6 +278,14 @@ internal static class TaskbarAppearanceVerification
                     var scenes = Find<ListBox>(dialog).Single(item => AutomationProperties.GetAutomationId(item) == "AppearanceScene");
                     var styles = Find<ComboBox>(dialog).Single(item => AutomationProperties.GetAutomationId(item) == "AppearanceStyle");
                     var layout = Find<ComboBox>(dialog).Single(item => AutomationProperties.GetAutomationId(item) == "NativeTaskbarLayout");
+                    var previousStyle = styles.SelectedItem;
+                    var previousLayout = layout.SelectedIndex;
+                    layout.SelectedIndex = 0;
+                    styles.SelectedItem = styles.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "clear"));
+                    layout.SelectedIndex = 1;
+                    Check(Equals((styles.SelectedItem as ComboBoxItem)?.Tag, "clear"), "选择胶囊形态后保留已选的透明材质");
+                    layout.SelectedIndex = previousLayout;
+                    styles.SelectedItem = previousStyle;
                     var automaticBall = Find<CheckBox>(dialog).Single(item => AutomationProperties.GetAutomationId(item) == "Taskbar-InfoBall-Automatic");
                     Check(automaticBall.IsVisible && !automaticBall.IsEnabled && automaticBall.IsChecked == false,
                         "自动连接信息球设置可见，沙箱禁止登记管理员定位任务");

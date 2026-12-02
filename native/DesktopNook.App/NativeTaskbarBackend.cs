@@ -18,6 +18,7 @@ internal sealed class NativeTaskbarBackend(string storePath, bool sandbox, bool 
 
     public bool Running => _worker is { Running: true } || _shape is not null;
     public bool NeedsDownload => !_package.HasArchive;
+    public string? ConnectionNotice => !sandbox && !dryRun && Running ? NativeTaskbarShape.ConnectionNotice() : null;
 
     public string? Restriction
     {

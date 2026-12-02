@@ -48,6 +48,17 @@ internal sealed class NativeTaskbarShape
         return bridge != 0 && GetProp(bridge, OwnerProperty) != 0;
     }
 
+    internal static string? ConnectionNotice()
+    {
+        nint primary = FindWindowEx(0, 0, "Shell_TrayWnd", null);
+        if (primary == 0) return null;
+        nint bridge = FindWindowEx(primary, 0, BridgeClass, null);
+        // Only a single XAML bridge uses the material service checked here.
+        if (bridge == 0 || FindWindowEx(primary, bridge, BridgeClass, null) != 0 ||
+            GetProp(bridge, GeometryLockProperty) != 0) return null;
+        return "任务栏材质组件尚未连接。若外观持续无变化，请在任务管理器中重启「Windows 资源管理器」，再点「应用」。";
+    }
+
     internal async Task StartAsync()
     {
         if (_timer.IsEnabled) return;
@@ -87,7 +98,7 @@ internal sealed class NativeTaskbarShape
                 else stableSamples = 0;
             }
             if (!_owned.Any(entry => IsInPosition(entry.Key, entry.Value.Parent, entry.Value.Shape)))
-                throw new IOException("未能调整当前 Windows 原生任务栏。请确认任务栏处于水平方向，且没有其他工具正在修改它。");
+                throw new IOException(ConnectionNotice() ?? "未能调整当前 Windows 原生任务栏。请确认任务栏处于水平方向，且没有其他工具正在修改它。");
             _settling = false;
             _timer.Start();
         }

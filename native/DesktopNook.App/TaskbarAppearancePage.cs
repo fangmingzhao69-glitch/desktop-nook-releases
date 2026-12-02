@@ -172,11 +172,6 @@ internal sealed class TaskbarAppearancePage : UserControl
         {
             if (_loading || _layout.SelectedIndex != 1) return;
             _enabled.IsChecked = true;
-            if (_activeScene.Key == TaskbarAppearanceSettings.DesktopScene &&
-                (_style.SelectedItem as ComboBoxItem)?.Tag as string == "clear")
-            {
-                _style.SelectedIndex = 0;
-            }
         };
         AutomationProperties.SetAutomationId(_scene, "AppearanceScene");
         AutomationProperties.SetAutomationId(_sceneEnabled, "AppearanceSceneEnabled");
@@ -526,7 +521,7 @@ internal sealed class TaskbarAppearancePage : UserControl
         await _session.PreviewAsync(appearance, _downloadApproved);
         _previewTimer.Stop();
         _previewTimer.Start();
-        _message.Text = $"正在预览「{_activeScene.Name}」的外观。选择应用保存，或等待 12 秒自动恢复。";
+        _message.Text = _session.ConnectionNotice ?? $"正在预览「{_activeScene.Name}」的外观。选择应用保存，或等待 12 秒自动恢复。";
     }
 
     private async Task ApplyAsync()
@@ -540,7 +535,7 @@ internal sealed class TaskbarAppearancePage : UserControl
             : _activeScene.Key != TaskbarAppearanceSettings.DesktopScene &&
                 (!appearance.FollowScenes || !appearance.ProfileFor(_activeScene.Key).Enabled)
                 ? "已保存此场景的设置。启用场景切换与此场景后，触发时才会显示。"
-                : appearance.UsesComponent ? "外观设置已应用，可在「预览」查看当前所选样式。" : "已恢复系统默认外观。";
+                : appearance.UsesComponent ? (_session.ConnectionNotice ?? "外观设置已应用，可在「预览」查看当前所选样式。") : "已恢复系统默认外观。";
         UpdateSceneHint();
     }
 
