@@ -29,6 +29,9 @@ internal sealed class NativeTaskbarShape
     private readonly NativeTaskbarAnimation _animation = new();
     private readonly NativeTaskbarInfoBall _infoBall = new();
     private Task<Dictionary<nint, NativeTaskbarContents.Measurement>>? _pendingMeasure;
+    private readonly Dictionary<(nint Taskbar, nint Bridge), NativeTaskbarContents.Reader> _readers = new();
+    private long _nextScan;
+    private nint _foreground;
     private int _revision;
     private bool _refreshing;
     private bool _settling;
@@ -100,6 +103,8 @@ internal sealed class NativeTaskbarShape
         _timer.Stop();
         _settling = false;
         _revision++;
+        _readers.Clear();
+        _nextScan = 0;
         _hover.Dispose();
         _animation.Stop();
         _infoBall.Stop();
@@ -122,16 +127,31 @@ internal sealed class NativeTaskbarShape
         {
             var bridges = Bridges().ToArray();
             if (_pendingMeasure is { IsCompleted: false }) return;
+            nint foreground = GetForegroundWindow();
+            bool settled = !_settling && _pendingWidths.Count == 0 && _calibrating.Count == 0 &&
+                bridges.Length > 0 && bridges.Length == _readers.Count && bridges.All(pair =>
+                    _readers.ContainsKey(pair) && _owned.TryGetValue(pair.Bridge, out var p) &&
+                    IsInPosition(pair.Bridge, pair.Taskbar, p.Shape));
+            if (settled && foreground == _foreground && Environment.TickCount64 < _nextScan) return;
+            _foreground = foreground;
+            _nextScan = Environment.TickCount64 + (settled ? 1400 : 0);
+            foreach (var stale in _readers.Keys.Except(bridges).ToArray()) _readers.Remove(stale);
+            var scans = bridges.Select(pair =>
+            {
+                if (!_readers.TryGetValue(pair, out var reader))
+                    _readers[pair] = reader = new NativeTaskbarContents.Reader(pair.Taskbar);
+                return (pair.Bridge, Reader: reader);
+            }).ToArray();
             _pendingMeasure = Task.Run(() =>
             {
                 var measured = new Dictionary<nint, NativeTaskbarContents.Measurement>();
-                foreach (var (taskbar, bridge) in bridges)
+                foreach (var (bridge, reader) in scans)
                 {
                     // UI Automation reads multiple shell elements. Discard a scan
                     // spanning a capsule move rather than combine two coordinate frames.
                     if (!GetWindowRect(bridge, out var before)) continue;
                     nint trim = GetProp(bridge, TrimAppliedProperty);
-                    if (NativeTaskbarContents.Measure(taskbar) is { } contents &&
+                    if (reader.Read() is { } contents &&
                         GetWindowRect(bridge, out var after) && before.Equals(after) &&
                         GetProp(bridge, TrimAppliedProperty) == trim)
                         measured[bridge] = contents;
@@ -238,6 +258,7 @@ internal sealed class NativeTaskbarShape
                     continue;
             }
             bool unchanged = previous.Shape == desired && IsInPosition(bridge, taskbar, desired);
+            if (!unchanged) NativeTaskbarInfoBall.ClearBounds(bridge);
             if (!unchanged && !Apply(bridge, desired))
             {
                 Restore(taskbar, bridge, owner);
@@ -291,14 +312,18 @@ internal sealed class NativeTaskbarShape
             if (contents.TrayStart is double tray && contents.LeftEnd is double end && tray >= end &&
                 end >= shape.Left && tray <= shape.Right)
             {
+                NativeTaskbarInfoBall.PublishBounds(bridge, (int)Math.Round(end), (int)Math.Round(tray));
                 _infoBall.Align(taskbar, tray, end, shape.Top, shape.Bottom);
                 double groupStart = tray - (ballWidth > 0 ? ballWidth + 2 : 0);
                 int divider = (int)Math.Round(Math.Max(end, groupStart - Math.Max(4, GetDpiForWindow(taskbar) / 24d)) - shape.Left);
                 if (GetProp(bridge, DividerProperty) != divider && SetProp(bridge, DividerProperty, divider))
                     NotifyVisual(bridge);
             }
-            else if (RemoveProp(bridge, DividerProperty) != 0)
-                NotifyVisual(bridge);
+            else
+            {
+                NativeTaskbarInfoBall.ClearBounds(bridge);
+                if (RemoveProp(bridge, DividerProperty) != 0) NotifyVisual(bridge);
+            }
         }
     }
 
@@ -394,6 +419,7 @@ internal sealed class NativeTaskbarShape
     {
         if (GetProp(bridge, OwnerProperty) != owner || GetParent(bridge) != taskbar || !GetClientRect(taskbar, out var bounds))
             return;
+        NativeTaskbarInfoBall.ClearBounds(bridge);
         RemoveProp(bridge, PositionProperty);
         RemoveProp(bridge, InsetProperty);
         RemoveProp(bridge, DividerProperty);
@@ -443,6 +469,7 @@ internal sealed class NativeTaskbarShape
     [DllImport("user32.dll")] private static extern nint GetParent(nint window);
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect rect);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);

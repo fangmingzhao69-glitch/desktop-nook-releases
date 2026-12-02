@@ -15,6 +15,18 @@ internal static class InfoBallAutomaticVerification
         string? failure = null;
         try
         {
+            using var probe = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("InfoBall bounds verification")
+            {
+                WindowStyle = 0, Width = 1, Height = 1
+            });
+            NativeTaskbarInfoBall.PublishBounds(probe.Handle, -380, -240);
+            Check(NativeTaskbarInfoBall.TryReadBounds(probe.Handle, -800, 0, out var end, out var tray) &&
+                end == -380 && tray == -240, "Both signed coordinates survive a shared layout update.");
+            Check(!NativeTaskbarInfoBall.TryReadBounds(probe.Handle, 0, 800, out _, out _),
+                "Coordinates outside the current capsule cannot position the information ball.");
+            NativeTaskbarInfoBall.ClearBounds(probe.Handle);
+            Check(!NativeTaskbarInfoBall.TryReadBounds(probe.Handle, -800, 0, out _, out _),
+                "A removed capsule no longer publishes alignment coordinates.");
             byte[] helper = NativeInfoBallAutomatic.PayloadForVerification;
             Check(helper.Length > 100000 && helper[0] == 'M' && helper[1] == 'Z', "The release embeds a separate executable helper.");
             var xml = XDocument.Parse(NativeInfoBallAutomatic.DefinitionXmlForVerification());

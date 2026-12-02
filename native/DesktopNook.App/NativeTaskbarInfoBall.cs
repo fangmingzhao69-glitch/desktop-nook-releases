@@ -46,6 +46,25 @@ internal sealed class NativeTaskbarInfoBall
     }
 #endif
 
+    private const string BoundsProperty = "DesktopNook.Capsule.InfoBallBounds";
+
+    // Both signed screen coordinates travel in a single x64 property update.
+    internal static void PublishBounds(nint bridge, int end, int tray)
+    {
+        nint packed = (nint)(((long)tray << 32) | (uint)end);
+        if (GetProp(bridge, BoundsProperty) != packed) SetProp(bridge, BoundsProperty, packed);
+    }
+
+    internal static void ClearBounds(nint bridge) => RemoveProp(bridge, BoundsProperty);
+
+    internal static bool TryReadBounds(nint bridge, int left, int right, out int end, out int tray)
+    {
+        long packed = GetProp(bridge, BoundsProperty);
+        end = unchecked((int)packed);
+        tray = (int)(packed >> 32);
+        return packed != 0 && end >= left && tray >= end && tray <= right;
+    }
+
     internal static int RunAssistant(int owner, string? expectedProgram = null)
     {
         var ball = new NativeTaskbarInfoBall();
@@ -67,8 +86,7 @@ internal sealed class NativeTaskbarInfoBall
                 if (width == 0) return 2;
                 if (!reserved && !(reserved = SetProp(bridge, AssistedWidth, width))) return 3;
                 SetProp(bridge, AssistedProcess, Environment.ProcessId);
-                if (NativeTaskbarContents.Measure(taskbar) is { TrayStart: double tray, LeftEnd: double end } &&
-                    end >= frame.Left && tray <= frame.Right)
+                if (TryReadBounds(bridge, frame.Left, frame.Right, out int end, out int tray))
                 {
                     ball.Align(taskbar, tray, end, frame.Top, frame.Bottom);
                     if (tray - end >= width + 4 && GetWindowRect(ball._window, out var actual) &&
@@ -79,6 +97,7 @@ internal sealed class NativeTaskbarInfoBall
                     }
                     else RemoveProp(bridge, AssistedAligned);
                 }
+                else RemoveProp(bridge, AssistedAligned);
                 if (Environment.TickCount64 - lastAligned > 5500) return 4;
                 if (parent.WaitForExit(350)) break;
             }

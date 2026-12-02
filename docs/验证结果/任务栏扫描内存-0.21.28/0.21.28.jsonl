@@ -1,0 +1,11 @@
+{"n":0,"hits":0,"ms":0,"privateMiB":6.87890625,"managedMiB":0.06674957275390625,"handles":208}
+{"n":400,"hits":400,"ms":5605,"privateMiB":33.125,"managedMiB":0.24198150634765625,"handles":317}
+{"n":800,"hits":800,"ms":10884,"privateMiB":25.25,"managedMiB":0.24224090576171875,"handles":317}
+{"n":1200,"hits":1200,"ms":14360,"privateMiB":25.81640625,"managedMiB":0.24224090576171875,"handles":327}
+{"n":1600,"hits":1600,"ms":17801,"privateMiB":26.08984375,"managedMiB":0.2421722412109375,"handles":327}
+{"n":2000,"hits":2000,"ms":21860,"privateMiB":26.38671875,"managedMiB":0.24188995361328125,"handles":327}
+{"n":2400,"hits":2400,"ms":25998,"privateMiB":26.44140625,"managedMiB":0.24188995361328125,"handles":324}
+{"n":2800,"hits":2800,"ms":29725,"privateMiB":26.171875,"managedMiB":0.24182891845703125,"handles":327}
+{"n":3200,"hits":3200,"ms":32842,"privateMiB":25.703125,"managedMiB":0.24188995361328125,"handles":328}
+{"n":3600,"hits":3600,"ms":36057,"privateMiB":26.03515625,"managedMiB":0.24188995361328125,"handles":328}
+{"n":4000,"hits":4000,"ms":39176,"privateMiB":25.78125,"managedMiB":0.24188995361328125,"handles":328}

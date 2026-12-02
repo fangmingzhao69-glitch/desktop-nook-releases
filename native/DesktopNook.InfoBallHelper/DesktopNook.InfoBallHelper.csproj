@@ -15,6 +15,5 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../DesktopNook.App/NativeTaskbarInfoBall.cs" Link="NativeTaskbarInfoBall.cs" />
-    <Compile Include="../DesktopNook.App/NativeTaskbarContents.cs" Link="NativeTaskbarContents.cs" />
   </ItemGroup>
 </Project>
