@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-03",
+  "version": "0.21.29",
+  "commit": "2fa62b55e7b9f8ddb40f6b4ad3cbf9301049b573",
+  "trackedFiles": 751,
+  "inventoryFiles": 519,
+  "inventoryByModule": {
+    "docs": 1,
+    "DesktopNook.App": 121,
+    "DesktopNook.Core": 14,
+    "DesktopNook.Games.Core": 6,
+    "DesktopNook.Games.Network": 7,
+    "DesktopNook.Games.Tests": 2,
+    "DesktopNook.InfoBallHelper": 2,
+    "DesktopNook.Network.Tests": 2,
+    "DesktopNook.Tests": 2,
+    "Directory.Build.props": 1,
+    "FloatingTaskbar": 183,
+    "TaskbarCore": 159,
+    "scripts": 19
+  },
+  "verification": {
+    "core": {
+      "passed": 72,
+      "failed": 0
+    },
+    "DesktopNook.Games.Tests": {
+      "passed": 39,
+      "failed": 0
+    },
+    "DesktopNook.Network.Tests": {
+      "passed": 19,
+      "failed": 0
+    },
+    "same-volume": {
+      "passed": 69,
+      "failed": 3
+    }
+  },
+  "syntheticWitnesses": [
+    {
+      "name": "missingPrimary",
+      "actual": {
+        "validBackupHadCustom": true,
+        "customRestored": false,
+        "backupReadable": true,
+        "notices": 0
+      }
+    },
+    {
+      "name": "badPrimary",
+      "actual": {
+        "validBackupHadCustom": true,
+        "customRestored": true,
+        "backupReadable": false,
+        "notices": 1
+      }
+    },
+    {
+      "name": "renamePartial",
+      "actual": {
+        "error": "IOException",
+        "reopenedName": "new name",
+        "manifestHasNew": false
+      }
+    },
+    {
+      "name": "styleReturns",
+      "actual": {
+        "bold": 0,
+        "highlights": 1,
+        "strikes": null
+      }
+    },
+    {
+      "name": "exportSplitBreak",
+      "actual": {
+        "doubled": true,
+        "export": "# check\n\n<strong>A</strong>\n\nB\n\n"
+      }
+    },
+    {
+      "name": "reconcileBadEntry",
+      "actual": {
+        "validBackup": true,
+        "openError": "JsonException"
+      }
+    },
+    {
+      "name": "failedArchive",
+      "actual": {
+        "err": "IOException",
+        "active": true,
+        "backupIncludedItem": true,
+        "recoveredActive": false,
+        "vaultRetained": true
+      }
+    }
+  ],
+  "oldExeBackups": {
+    "count": 44,
+    "MiB": 83.0
+  },
+  "taskbarHoverAudit": {
+    "id": "H01",
+    "evidence": "任务栏悬停实测.json",
+    "rounds": 4,
+    "samples": 24,
+    "taskbarHit": 24,
+    "anchorMatches": 22,
+    "visibleKnownPopups": 0,
+    "rootCauseConfirmed": false
+  }
+}

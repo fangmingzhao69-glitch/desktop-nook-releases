@@ -35,6 +35,48 @@ internal static class GroupPreviewVerification
         File.WriteAllText(Path.Combine(root, "group-windows.json"), JsonSerializer.Serialize(new { ProcessId = Environment.ProcessId, handles }));
     }
 
+    internal static async Task RunHover(string root)
+    {
+        using var preview = new NativeTaskbarGroupPreview();
+        GetCursorPos(out var original);
+        var checks = new List<string>();
+        string? failure = null;
+        try
+        {
+            nint bar = FindWindowEx(0, 0, "Shell_TrayWnd", null);
+            foreach (int count in new[] { 3, 1 })
+            {
+                if (count == 1)
+                {
+                    foreach (var window in Probes.Skip(1)) window.Close();
+                    await Task.Delay(1500);
+                }
+                var contents = await Task.Run(() => NativeTaskbarContents.Measure(bar));
+                string id = $"DesktopNook.GroupVerification.{Environment.ProcessId}";
+                int index = contents.HasValue ? Array.IndexOf(contents.Value.AppIds, id) : -1;
+                if (index < 0) throw new IOException("没有找到测试图标");
+                preview.Update(bar, contents!.Value);
+                var button = contents.Value.AppButtons[index];
+                if (!SetCursorPos((int)(button.Left + button.Width / 2), (int)(button.Top + button.Height / 2)))
+                    throw new IOException("测试指针不可用");
+                preview.Update(bar, contents.Value);
+                for (int n = 0; n < 45 && preview.Popup is null; n++) await Task.Delay(100);
+                if (preview.Popup is null) throw new IOException("自然悬停未显示预览：" + preview.Diagnostic);
+                if (Find<Button>(preview.Popup).Count() != count) throw new IOException("预览窗口数不匹配");
+                checks.Add($"悬停显示 {count} 个窗口的实时预览");
+                SetCursorPos((int)button.Left, (int)button.Top - 300);
+                preview.Update(bar, contents.Value);
+                await Task.Delay(600);
+                if (preview.Popup is not null) throw new IOException("移出后未关闭");
+                checks.Add("移出后关闭预览");
+            }
+        }
+        catch (Exception error) { failure = error.ToString(); }
+        finally { SetCursorPos(original.X, original.Y); }
+        File.WriteAllText(Path.Combine(root, "hover-verification.json"), JsonSerializer.Serialize(new { passed = checks.Count, failure, checks }));
+        Application.Current.Shutdown(failure is null ? 0 : 1);
+    }
+
     internal static async Task Run(string root)
     {
         var checks = new List<string>(); string? failure = null;

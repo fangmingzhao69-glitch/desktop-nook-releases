@@ -72,6 +72,40 @@ internal static class LocalUpdater
         var planFile=Path.Combine(dir,"update.json");File.WriteAllText(planFile,JsonSerializer.Serialize(plan,Json));
         return(helper,planFile,plan.Version);
     }
+    private static void PruneConfirmedBackups(string dataRoot, string target, string retained)
+    {
+        // Only completed update receipts authorize cleanup. Keep this update's rollback.
+        string directory = Path.GetDirectoryName(Path.GetFullPath(target))!;
+        string receipts = Path.Combine(dataRoot, "updates");
+        if (!Directory.Exists(receipts)) return;
+        foreach (string folder in Directory.EnumerateDirectories(receipts))
+        {
+            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
+            try
+            {
+                string resultPath = Path.Combine(folder, "update-result.json");
+                if (!File.Exists(resultPath)) continue;
+                using var json = JsonDocument.Parse(File.ReadAllText(resultPath));
+                var result = json.RootElement;
+                if (!result.TryGetProperty("success", out var ok) || !ok.GetBoolean() ||
+                    !result.TryGetProperty("target", out var savedTarget) || savedTarget.GetString() != target ||
+                    !result.TryGetProperty("previousHash", out var hash) ||
+                    !result.TryGetProperty("backup", out var path) || path.GetString() is not { Length: > 0 } backup)
+                    continue;
+                backup = Path.GetFullPath(backup);
+                string name = Path.GetFileName(backup);
+                if (backup == retained || Path.GetDirectoryName(backup) != directory ||
+                    !name.StartsWith(".DesktopNook-previous-", StringComparison.Ordinal) || !name.EndsWith(".exe", StringComparison.Ordinal) ||
+                    !Guid.TryParseExact(name[22..^4], "N", out _) || !File.Exists(backup) ||
+                    (File.GetAttributes(backup) & FileAttributes.ReparsePoint) != 0 || Hash(backup) != hash.GetString())
+                    continue;
+                File.Delete(backup);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
+            { /* A mapped or ambiguous rollback remains available. */ }
+        }
+    }
+
     public static int Apply(string planPath)
     {
         var log=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(planPath))!,"update-result.json");var backup="";var replaced=false;UpdatePlan? plan=null;
@@ -118,7 +152,10 @@ internal static class LocalUpdater
                 catch(UnauthorizedAccessException) { }
                 catch(JsonException) { /* A legacy writer may still be publishing. */ }
             }if(updated.HasExited)break;Thread.Sleep(100);}
-            File.WriteAllText(log,JsonSerializer.Serialize(new{success=confirmed,version=plan.Version,replaced,backup,processId=updated.Id,reason=confirmed?"":"新版未确认就绪，旧程序备份保留"},Json));
+            File.WriteAllText(log,JsonSerializer.Serialize(new{success=confirmed,version=plan.Version,replaced,backup,processId=updated.Id,
+                target=plan.Target, previousHash=plan.PreviousHash,
+                reason=confirmed?"":"新版未确认就绪，旧程序备份保留"},Json));
+            if (confirmed) PruneConfirmedBackups(plan.DataRoot, plan.Target, backup);
             return confirmed?0:2;
         }
         catch(Exception ex)

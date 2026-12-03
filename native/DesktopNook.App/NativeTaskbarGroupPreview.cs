@@ -22,17 +22,60 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
     private readonly NativeTaskbarContextMenu _contextMenus = new();
     internal NativeTaskbarContextMenu ContextMenus => _contextMenus;
     private nint _hook;
+    private readonly DispatcherTimer _hoverTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(650) };
+    private (nint Taskbar, Rect Button, string Id)? _hover;
+    private Task? _hoverRead;
     private int _revision;
     private Window? _popup;
     private string? _shownId;
     internal Window? Popup => _popup;
     internal string Diagnostic { get; private set; } = "idle";
 
-    internal NativeTaskbarGroupPreview() => _callback = OnMouse;
+    internal NativeTaskbarGroupPreview()
+    {
+        _callback = OnMouse;
+        _hoverTimer.Tick += (_, _) =>
+        {
+            _hoverTimer.Stop();
+            if (_hover is null) { ClosePopup(); return; }
+            if (_hover is { } target && _hoverRead is not { IsCompleted: false })
+                _hoverRead = RecoverAsync(target.Taskbar, target.Button, target.Id, _revision, true);
+        };
+    }
+
+    private void ObserveHover(Point point)
+    {
+        if (_popup is { } popup)
+        {
+            var bounds = new Rect(popup.Left, popup.Top, popup.ActualWidth, popup.ActualHeight);
+            double scale = VisualTreeHelper.GetDpi(popup).DpiScaleX;
+            if (bounds.Contains(new Point(point.X / scale, point.Y / scale))) return;
+        }
+        foreach (var (taskbar, bar) in _bars)
+        {
+            int index = Array.FindIndex(bar.Buttons, b => b.Contains(point));
+            if (index < 0 || index >= bar.Ids.Length || string.IsNullOrEmpty(bar.Ids[index])) continue;
+            if (_hover is { } old && old.Taskbar == taskbar && old.Id == bar.Ids[index] && old.Button == bar.Buttons[index]) return;
+            _revision++;
+            ClosePopup();
+            _hover = (taskbar, bar.Buttons[index], bar.Ids[index]);
+            _hoverTimer.Stop();
+            _hoverTimer.Interval = TimeSpan.FromMilliseconds(650);
+            _hoverTimer.Start();
+            return;
+        }
+        if (_hover is null) return;
+        _revision++;
+        _hover = null;
+        _hoverTimer.Stop();
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(220);
+        _hoverTimer.Start();
+    }
 
     internal void Update(nint taskbar, NativeTaskbarContents.Measurement contents)
     {
         _bars[taskbar] = (contents.AppButtons, contents.AppIds);
+        if (GetCursorPos(out var pointer)) ObserveHover(new Point(pointer.X, pointer.Y));
         if (_hook == 0) { _hook = SetWindowsHookEx(14, _callback, GetModuleHandle(null), 0); Diagnostic = "hook:" + _hook; }
     }
 
@@ -44,7 +87,16 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
 
     private nint OnMouse(int code, nint message, nint data)
     {
-        if (code >= 0 && (message == 0x201 || message == 0x204)) _contextMenus.Cancel();
+        if (code >= 0 && message == 0x200)
+        {
+            var move = Marshal.PtrToStructure<MouseInput>(data);
+            ObserveHover(new Point(move.Point.X, move.Point.Y));
+        }
+        if (code >= 0 && (message == 0x201 || message == 0x204))
+        {
+            _hoverTimer.Stop();
+            _contextMenus.Cancel();
+        }
         if (code >= 0 && message is 0x202 or 0x204 or 0x205) // Never swallow native input.
         {
             Diagnostic = "mouse-up";
@@ -68,21 +120,21 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
         return CallNextHookEx(_hook, code, message, data);
     }
 
-    private async Task RecoverAsync(nint taskbar, Rect button, string id, int revision)
+    private async Task RecoverAsync(nint taskbar, Rect button, string id, int revision, bool hover = false)
     {
         try
         {
-            if (_shownId == id && _popup is not null) { ClosePopup(); return; }
+            if (_shownId == id && _popup is not null) { if (!hover) ClosePopup(); return; }
             ClosePopup();
             var windows = await Task.Run(() => WindowsFor(id)).WaitAsync(TimeSpan.FromSeconds(2));
             Diagnostic = "windows:" + windows.Count;
-            if (windows.Count < 2) return;
+            if (windows.Count < (hover ? 1 : 2)) return;
             await Task.Delay(300);
             if (revision != _revision || !_bars.ContainsKey(taskbar) || !GetCursorPos(out var pointer) ||
                 !button.Contains(new Point(pointer.X, pointer.Y))) { Diagnostic = "stale"; return; }
             // An available native flyout keeps all its normal Windows behavior.
             if (NativePreviewVisible(taskbar, button)) { Diagnostic = "native-visible"; return; }
-            Show(taskbar, button, id, windows);
+            Show(taskbar, button, id, windows, hover);
         }
         catch (Exception error) when (error is TimeoutException or Win32Exception or COMException or InvalidOperationException) { Diagnostic = error.ToString(); }
     }
@@ -152,12 +204,17 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
             var name = new StringBuilder(128); GetClassName(window, name, name.Capacity);
             if (name.ToString() is not ("TaskListThumbnailWnd" or "XamlExplorerHostIslandWindow")) return true;
             if (button.Left > bounds.Right || button.Right < bounds.Left || bounds.Top >= button.Bottom) return true;
+            if (name.ToString() == "XamlExplorerHostIslandWindow")
+            {
+                nint bridge = FindWindowEx(taskbar, 0, "Windows.UI.Composition.DesktopWindowContentBridge", null);
+                if (GetProp(bridge, "DesktopNook.Capsule.PreviewAligned") != window) return true;
+            }
             visible = true; return false;
         }, 0);
         return visible;
     }
 
-    private void Show(nint taskbar, Rect button, string id, List<(nint Handle, string Title)> windows)
+    private void Show(nint taskbar, Rect button, string id, List<(nint Handle, string Title)> windows, bool hover)
     {
         double scale = Math.Max(1, GetDpiForWindow(taskbar) / 96d);
         var monitor = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
@@ -168,7 +225,7 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
         var popup = new Window
         {
             Title = "选择窗口", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
-            ShowInTaskbar = false, Topmost = true, SizeToContent = SizeToContent.Height,
+            ShowInTaskbar = false, ShowActivated = !hover, Topmost = true, SizeToContent = SizeToContent.Height,
             Width = Math.Min(work.Width / scale, Math.Min(windows.Count, 4) * cardWidth + 24),
             MaxHeight = Math.Max(120, work.Height / scale - 24),
             Background = ThemePalette.Brush("CanvasBrush"), Foreground = ThemePalette.Brush("TextPrimaryBrush"),
@@ -224,7 +281,7 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
         RefreshThumbnails();
         scroll.ScrollChanged += (_, _) => RefreshThumbnails();
         popup.SizeChanged += (_, _) => RefreshThumbnails();
-        ((Button)cards.Children[0]).Focus();
+        if (!hover) ((Button)cards.Children[0]).Focus();
 
         void RefreshThumbnails()
         {
@@ -257,6 +314,8 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
     public void Dispose()
     {
         _contextMenus.Dispose();
+        _hoverTimer.Stop();
+        _hover = null;
         _revision++;
         if (_hook != 0) UnhookWindowsHookEx(_hook);
         _hook = 0; _bars.Clear(); ClosePopup();
@@ -286,6 +345,8 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint window, int command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string name, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint GetProp(nint window, string name);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);

@@ -4,6 +4,17 @@ using System.Text.Json;
 var results = new List<object>();
 var runRoot = Path.Combine(Path.GetTempPath(), "DesktopNook-Tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(runRoot);
+string? secondRoot = Environment.GetEnvironmentVariable("NOOK_TEST_SECOND_VOLUME");
+if (secondRoot is null)
+{
+    var drive = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed &&
+        !Path.GetPathRoot(runRoot)!.Equals(d.RootDirectory.FullName, StringComparison.OrdinalIgnoreCase));
+    if (drive is not null) secondRoot = Path.Combine(drive.RootDirectory.FullName, "Zheye-Isolated-Tests", Guid.NewGuid().ToString("N"));
+}
+if (secondRoot is null || Path.GetPathRoot(Path.GetFullPath(secondRoot))!.Equals(Path.GetPathRoot(runRoot), StringComparison.OrdinalIgnoreCase))
+    throw new IOException("跨卷验收需要第二个卷，请设置 NOOK_TEST_SECOND_VOLUME。");
+Directory.CreateDirectory(secondRoot);
+
 void Assert(bool value, string message) { if (!value) throw new Exception(message); }
 Test("Floating taskbar defaults, validation, atomic persistence and backup", root=>{
     var store=new FloatingTaskbarStore(root);
@@ -139,7 +150,7 @@ Test("Mutable restore destination created concurrently is retained",root=>{
     var(desktop,data,bin)=Setup(root);var source=FileAt(desktop,"file.txt","stored");var store=new NookStore(data,[desktop],bin);var item=store.Collect(source,"office");store=new(data,[desktop],bin,s=>{if(s=="journal")File.WriteAllText(source,"concurrent desktop content");});try{store.Restore(item.Id);}catch(IOException){}store=new(data,[desktop],bin);Assert(store.State.Items.Count==1&&File.ReadAllText(source)=="concurrent desktop content"&&File.ReadAllText(store.ManagedPath(item))=="stored","both files retained");
 });
 Test("Cross-volume folder payload remains on source volume and restores",root=>{
-    var desktop=Path.Combine(Environment.CurrentDirectory,"test-results","cross-volume-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(desktop);var folder=Path.Combine(desktop,"目录");Directory.CreateDirectory(folder);FileAt(folder,"数据.txt","cross-volume");var data=Path.Combine(root,"Data");var store=new NookStore(data,[desktop],new SimulatedRecycleBin());var item=store.Collect(folder,"office");store=new(data,[desktop],new SimulatedRecycleBin());store.Restore(item.Id);Assert(File.ReadAllText(Path.Combine(folder,"数据.txt"))=="cross-volume","source volume restored");
+    var desktop=Path.Combine(secondRoot,"test-results","cross-volume-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(desktop);var folder=Path.Combine(desktop,"目录");Directory.CreateDirectory(folder);FileAt(folder,"数据.txt","cross-volume");var data=Path.Combine(root,"Data");var store=new NookStore(data,[desktop],new SimulatedRecycleBin());var item=store.Collect(folder,"office");store=new(data,[desktop],new SimulatedRecycleBin());store.Restore(item.Id);Assert(File.ReadAllText(Path.Combine(folder,"数据.txt"))=="cross-volume","source volume restored");
 });
 Test("User entry.json files never collide with or become recovery manifests",root=>{
     var(desktop,data,bin)=Setup(root);var source=FileAt(desktop,"entry.json","ordinary user content");var folder=Path.Combine(desktop,"project");Directory.CreateDirectory(folder);FileAt(folder,"entry.json","not a recovery manifest");var store=new NookStore(data,[desktop],bin);store.Collect(source,"office");store.Collect(folder,"office");File.WriteAllText(Path.Combine(data,"state.json"),"broken");File.WriteAllText(Path.Combine(data,"state.json.bak"),"broken");store=new(data,[desktop],bin);Assert(store.State.Items.Count==2,"only actual manifests scanned");foreach(var item in store.State.Items.ToArray())store.Restore(item.Id);Assert(File.ReadAllText(source)=="ordinary user content"&&File.ReadAllText(Path.Combine(folder,"entry.json"))=="not a recovery manifest","user JSON preserved");
@@ -233,7 +244,7 @@ Test("Relocation refuses existing targets and source changes",root=>{
     Assert(!Directory.Exists(target)&&File.ReadAllText(Path.Combine(data,"new-content.txt"))=="new","changed source retained");
 });
 Test("Installation storage moves mutable files and folders across real volumes",root=>{
-    var(desktop,unused,bin)=Setup(root);var data=Path.Combine(Environment.CurrentDirectory,"test-results","local-storage-"+Guid.NewGuid().ToString("N"));
+    var(desktop,unused,bin)=Setup(root);var data=Path.Combine(secondRoot,"test-results","local-storage-"+Guid.NewGuid().ToString("N"));
     var store=new NookStore(data,[desktop],bin,storeAllPayloads:true);var folder=Path.Combine(desktop,"Folder");Directory.CreateDirectory(Path.Combine(folder,"empty"));FileAt(folder,"entry.json","payload");
     var file=FileAt(desktop,"document.txt","before");if(OperatingSystem.IsWindows()){File.WriteAllText(file+":Zone.Identifier","zone");File.WriteAllText(folder+":Folder.Info","directory stream");}
     var f=store.Collect(folder,"office");var d=store.Collect(file,"dev");Assert(store.State.Items.All(i=>i.PayloadPath==""&&store.ManagedPath(i).StartsWith(data,StringComparison.OrdinalIgnoreCase)),"all primary content inside data");
@@ -243,14 +254,14 @@ Test("Installation storage moves mutable files and folders across real volumes",
     if(OperatingSystem.IsWindows())Assert(File.ReadAllText(file+":Zone.Identifier")=="zone"&&File.ReadAllText(folder+":Folder.Info")=="directory stream","cross volume ADS retained");
 });
 foreach(var point in new[]{"cross-volume-copied","cross-volume-published"})Test("Interrupted cross-volume transfer retains complete source: "+point,root=>{
-    var(desktop,unused,bin)=Setup(root);var data=Path.Combine(Environment.CurrentDirectory,"test-results","cross-safe-"+Guid.NewGuid().ToString("N"));var source=FileAt(desktop,"doc.txt","keep me");
+    var(desktop,unused,bin)=Setup(root);var data=Path.Combine(secondRoot,"test-results","cross-safe-"+Guid.NewGuid().ToString("N"));var source=FileAt(desktop,"doc.txt","keep me");
     var store=new NookStore(data,[desktop],bin,p=>{if(p==point)throw new IOException("injected");},storeAllPayloads:true);
     try{store.Collect(source,"office");throw new Exception("did not interrupt");}catch(IOException){}
     Assert(File.ReadAllText(source)=="keep me","source preserved");store=new(data,[desktop],bin,storeAllPayloads:true);
     Assert(point=="cross-volume-copied"?store.State.Items.Count==0:store.State.Items.Count==1,"recover only a fully published payload");
 });
 Test("External legacy content is copied inside new data and survives backup recovery",root=>{
-    var desktop=Path.Combine(Environment.CurrentDirectory,"test-results","legacy-desktop-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(desktop);var data=Path.Combine(root,"Legacy");var bin=new SimulatedRecycleBin();var old=new NookStore(data,[desktop],bin);
+    var desktop=Path.Combine(secondRoot,"test-results","legacy-desktop-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(desktop);var data=Path.Combine(root,"Legacy");var bin=new SimulatedRecycleBin();var old=new NookStore(data,[desktop],bin);
     var folder=Path.Combine(desktop,"Folder");Directory.CreateDirectory(folder);FileAt(folder,"actual.txt","content");var item=old.Collect(folder,"office");Assert(!string.IsNullOrEmpty(item.PayloadPath),"test exercises external storage");
     var original=old.ManagedPath(item);var target=Path.Combine(root,"Installed","Data");StorageRelocation.Migrate(data,target,[desktop],bin);
     var next=new NookStore(target,[desktop],bin,storeAllPayloads:true);Assert(next.State.Items.Single().PayloadPath==""&&Directory.Exists(original),"original retained as backup");
@@ -549,6 +560,69 @@ Test("Semantically invalid category metadata falls back to a valid backup", root
             "invalid primary category is rejected inside the backup recovery boundary");
         Assert(Directory.GetFiles(store.DataDirectory, "state.json.damaged-*").Any(file => File.ReadAllText(file) == broken), "broken bytes preserved");
     }
+});
+Test("Missing primary and repeated damaged primary retain validated catalog backups", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    store.AddCategory("sentinel"); store.AddCategory("extra");
+    string primary = Path.Combine(data, "state.json");
+    File.Delete(primary);
+    store = new NookStore(data, [desktop], bin);
+    Assert(store.State.Categories.Any(c => c.Name == "sentinel"), "missing primary uses backup");
+    for (int n = 0; n < 2; n++)
+    {
+        File.WriteAllText(primary, "broken");
+        store = new NookStore(data, [desktop], bin);
+        Assert(store.State.Categories.Any(c => c.Name == "sentinel"), "repeat recovery preserves category");
+        using var backup = JsonDocument.Parse(File.ReadAllText(primary + ".bak"));
+    }
+});
+Test("Corrupt manifest does not block a valid catalog backup", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    var item = store.Collect(FileAt(desktop, "safe.url", "[InternetShortcut]"), "office");
+    store.AddCategory("one"); store.AddCategory("two");
+    string manifest = Path.Combine(data, "vault", item.Id, "entry.json");
+    File.WriteAllText(manifest, "bad entry");
+    File.WriteAllText(Path.Combine(data, "state.json"), "bad catalog");
+    store = new NookStore(data, [desktop], bin);
+    Assert(store.State.Items.Any(i => i.Id == item.Id) && store.RecoveryMessages.Any(), "other records remain available");
+    Assert(File.ReadAllText(manifest) == "bad entry", "broken manifest retained");
+});
+Test("Formatting removal and CRLF export survive conversion", root =>
+{
+    var note = new ProjectNote { Kind = "todo", Tasks = [new() { Text = "AB", Highlights = [new(0, 1, "#FF0000")] }] };
+    note.ChangeKind("text"); note.BodyHighlights = null; note.BodyStrikes = []; note.BodyBolds = [];
+    note.ChangeKind("todo");
+    Assert(note.Tasks[0].Highlights is not { Length: > 0 }, "cleared highlight stays cleared");
+    note = new() { Text = "A\r\nB", BodyBolds = [new(0, 2)] };
+    string md = NotesMarkdown.Export(new(), note: note).ReplaceLineEndings("\n");
+    Assert(!md.Contains("A</strong>\n\nB"), "split CRLF yields one newline");
+});
+Test("Failed archive never leaves a recovery tombstone and rename retries its manifest", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    var item = store.Collect(FileAt(desktop, "fault.url", "[InternetShortcut]"), "office");
+    store.AddCategory("extra");
+    string state = Path.Combine(data, "state.json");
+    using (var held = File.Open(state, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        bool failed = false;
+        try { store.ArchiveItem(item.Id); } catch (IOException) { failed = true; }
+        Assert(failed, "archive failed before commit");
+    }
+    File.WriteAllText(state, "broken");
+    store = new NookStore(data, [desktop], bin);
+    Assert(store.State.Items.Any(i => i.Id == item.Id), "failed archive survives later backup recovery");
+    string manifest = Path.Combine(data, "vault", item.Id, "entry.json");
+    using (var held = File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.None))
+        store.RenameItem(item.Id, "committed name");
+    store = new NookStore(data, [desktop], bin);
+    Assert(store.State.Items.Single(i => i.Id == item.Id).Name == "committed name" &&
+        File.ReadAllText(manifest).Contains("committed name"), "rename and deferred manifest agree");
 });
 var failed = results.Count(r => JsonSerializer.Serialize(r).Contains("\"passed\":false"));
 var output = args.FirstOrDefault() ?? Path.Combine(runRoot,"results.json");Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);

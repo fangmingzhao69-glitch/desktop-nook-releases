@@ -6,6 +6,18 @@ public static class NotesMarkdown
 {
     private static string Formatted(string text, NoteStrikeRange[]? strikes, NoteHighlightRange[]? highlights, NoteBoldRange[]? bolds)
     {
+        var original = text;
+        text = original.ReplaceLineEndings("\n");
+        if (text.Length != original.Length)
+        {
+            int Offset(int index) => original[..index].ReplaceLineEndings("\n").Length;
+            strikes = strikes?.Select(r => new NoteStrikeRange(Offset(r.Start), Offset(r.Start + r.Length) - Offset(r.Start)))
+                .Where(r => r.Length > 0).ToArray();
+            bolds = bolds?.Select(r => new NoteBoldRange(Offset(r.Start), Offset(r.Start + r.Length) - Offset(r.Start)))
+                .Where(r => r.Length > 0).ToArray();
+            highlights = highlights?.Select(r => r with { Start = Offset(r.Start), Length = Offset(r.Start + r.Length) - Offset(r.Start) })
+                .Where(r => r.Length > 0).ToArray();
+        }
         if (highlights is not { Length: > 0 } && bolds is not { Length: > 0 }) return WithStrikes(text, strikes);
         var boundaries = new SortedSet<int> { 0, text.Length };
         foreach (var range in highlights ?? []) { boundaries.Add(range.Start); boundaries.Add(range.Start + range.Length); }

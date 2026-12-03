@@ -205,7 +205,7 @@ public sealed class ProjectNote
                 if (stop > start) (mapped ??= []).Add(new(start - offset, stop - start));
             }
             task.Strikes = mapped?.ToArray();
-            if (BodyHighlights is not null)
+            if (hasBodyFormatting)
                 task.Highlights = highlights.Where(range => range.Start < end && range.Start + range.Length > offset)
                     .Select(range => range with { Start = Math.Max(offset, range.Start) - offset,
                         Length = Math.Min(end, range.Start + range.Length) - Math.Max(offset, range.Start) }).ToArray();

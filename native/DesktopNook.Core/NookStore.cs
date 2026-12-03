@@ -165,7 +165,27 @@ public sealed class NookStore
         }
         finally { if (File.Exists(temp)) File.Delete(temp); if(File.Exists(backupTemp))File.Delete(backupTemp); }
     }
-    private void Save(NookState next) { Validate(next); SaveOrder(next);WriteAtomic(StatePath, next, true); State = next;RememberCategoryDeletion(); }
+    private bool _recoveringIndex;
+    private void Save(NookState next)
+    {
+        Validate(next);
+        SaveOrder(next);
+        WriteAtomic(StatePath, next, !_recoveringIndex);
+        State = next;
+        RememberCategoryDeletion();
+    }
+    private void CommitMetadata(NookState next, NookItem item, bool restored)
+    {
+        string pending = Path.Combine(DataDirectory, "manifest-sync-" + item.Id + ".json");
+        if (File.Exists(pending)) throw new IOException("恢复清单仍待同步，请重新打开程序后重试。");
+        WriteAtomic(pending, new Manifest { Item = item, Restored = restored });
+        Save(next);
+        try { SaveManifest(item, restored); File.Delete(pending); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            RecoveryMessages.Add("操作已保存，重开程序后将同步恢复清单。");
+        }
+    }
     private static T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, Json), Json)!;
     private void SaveManifest(NookItem item, bool restored) => WriteAtomic(ManifestPath(item), new Manifest { Item = item, Restored = restored });
     private void Begin(Migration migration)
@@ -177,19 +197,28 @@ public sealed class NookStore
     private void Load()
     {
         bool reconcile = false;
-        if (File.Exists(StatePath))
+        if (File.Exists(StatePath) || File.Exists(StatePath + ".bak"))
         {
             try { var loaded = Read<NookState>(StatePath); Validate(loaded); State = loaded; }
             catch
             {
                 // Preserve the invalid file before recovering; never quietly replace it.
-                File.Copy(StatePath, StatePath + ".damaged-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"), false);
+                if (File.Exists(StatePath)) File.Copy(StatePath, StatePath + ".damaged-" + Guid.NewGuid().ToString("N"), false);
+                _recoveringIndex = true;
                 try { var backup = Read<NookState>(StatePath + ".bak"); Validate(backup); State = backup; RecoveryMessages.Add("配置异常，已读取上一份有效配置并核对托管记录。"); }
                 catch { State = new(); RecoveryMessages.Add("配置异常，正在从每个入口的恢复记录重建分类归属。"); }
                 reconcile = true;
             }
         }
         else if (ManifestFiles().Any()) reconcile = true;
+        foreach (var pendingManifest in Directory.EnumerateFiles(DataDirectory, "manifest-sync*.json"))
+        {
+            var pending = Read<Manifest>(pendingManifest);
+            ValidateItem(pending.Item);
+            var authoritative = State.Items.SingleOrDefault(i => i.Id == pending.Item.Id);
+            SaveManifest(authoritative ?? pending.Item, authoritative is null);
+            File.Delete(pendingManifest);
+        }
         if (reconcile) ReconcileManifests();
         if(UncategorizedRemoved()&&State.Categories.Any(c=>c.Id=="uncategorized")&&State.Categories.Count>1)
         {
@@ -203,12 +232,19 @@ public sealed class NookStore
         if (!File.Exists(StatePath) || reconcile) Save(State);
         else SaveOrder(State);
         RememberCategoryDeletion();
+        _recoveringIndex = false;
     }
     private void ReconcileManifests()
     {
         foreach (var path in ManifestFiles())
         {
-            var manifest = Read<Manifest>(path); ValidateItem(manifest.Item);
+            Manifest manifest;
+            try { manifest = Read<Manifest>(path); if (manifest.Item is null) throw new IOException("恢复项为空。"); ValidateItem(manifest.Item); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+            {
+                RecoveryMessages.Add("恢复清单不可读，已保留原文件及现有索引：" + Path.GetFileName(Path.GetDirectoryName(path)));
+                continue;
+            }
             var item = manifest.Item;
             if (manifest.Restored) { State.Items.RemoveAll(i => i.Id == item.Id); continue; }
             var active = item.Kind == "recycle-bin" ? !_recycle.IsVisible : Mutable(item)?Exists(ManagedPath(item)):File.Exists(ManagedPath(item)) && (!File.Exists(item.OriginalPath) || HashFile(item.OriginalPath) != item.Hash);
@@ -372,9 +408,16 @@ public sealed class NookStore
         Save(next);
         foreach(var item in moved){try{SaveManifest(item,false);}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){RecoveryMessages.Add("分类已删除，部分恢复清单未同步；收纳内容保留，请备份数据目录。");}}
     }
-    public void MoveItem(string id, string categoryId) { CategoryExists(categoryId); var next = Clone(State); var item = next.Items.Single(i => i.Id == id); next.Items.Remove(item); item.CategoryId = categoryId; next.Items.Add(item); Save(next); SaveManifest(item, false); }
-    public void RenameItem(string id, string name) { name = name.Trim(); if (name.Length is < 1 or > 40) throw new ArgumentException("名称需为 1–40 个字符。"); var next = Clone(State); var item = next.Items.Single(i => i.Id == id); item.Name = name; Save(next); SaveManifest(item, false); }
-    public void ArchiveItem(string id){var item=State.Items.Single(i=>i.Id==id);if(item.Kind=="recycle-bin")throw new IOException("系统回收站请使用移回桌面。");SaveManifest(item,true);var next=Clone(State);next.Items.RemoveAll(i=>i.Id==id);Save(next);}
+    public void MoveItem(string id, string categoryId) { CategoryExists(categoryId); var next = Clone(State); var item = next.Items.Single(i => i.Id == id); next.Items.Remove(item); item.CategoryId = categoryId; next.Items.Add(item); CommitMetadata(next, item, false); }
+    public void RenameItem(string id, string name) { name = name.Trim(); if (name.Length is < 1 or > 40) throw new ArgumentException("名称需为 1–40 个字符。"); var next = Clone(State); var item = next.Items.Single(i => i.Id == id); item.Name = name; CommitMetadata(next, item, false); }
+    public void ArchiveItem(string id)
+    {
+        var item = State.Items.Single(i => i.Id == id);
+        if (item.Kind == "recycle-bin") throw new IOException("系统回收站请使用移回桌面。");
+        var next = Clone(State);
+        next.Items.RemoveAll(i => i.Id == id);
+        CommitMetadata(next, item, true);
+    }
     public void OrderCategory(string id, int delta) { var next = Clone(State); var index = next.Categories.FindIndex(c => c.Id == id); var target = index + delta;int limit=next.Categories.Count-(next.Categories.Any(c=>c.Id=="uncategorized")?1:0);if (index < 0 || id == "uncategorized" || target < 0 || target >= limit || Math.Abs(delta) != 1) return; (next.Categories[index], next.Categories[target]) = (next.Categories[target], next.Categories[index]); Save(next); }
     public void OrderItem(string id, int delta) { var next = Clone(State); var item = next.Items.Single(i => i.Id == id); var siblings = next.Items.Where(i => i.CategoryId == item.CategoryId).ToList(); var target = siblings.IndexOf(item) + delta; if (target < 0 || target >= siblings.Count || Math.Abs(delta) != 1) return; var a = next.Items.IndexOf(item); var b = next.Items.IndexOf(siblings[target]); (next.Items[a], next.Items[b]) = (next.Items[b], next.Items[a]); Save(next); }
     public IReadOnlyList<NookItem> OrderedItems(string? categoryId=null) => categoryId is null

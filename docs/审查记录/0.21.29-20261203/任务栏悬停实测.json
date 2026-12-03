@@ -1,0 +1,222 @@
+{
+  "date": "2026-12-03",
+  "version": "0.21.29",
+  "theme": "liquid",
+  "scope": "主屏、已启用胶囊的日常实例；独立沙箱程序的窗口图标；仅悬停，无点击",
+  "capsuleWidthPixels": 1092,
+  "mouseHoverTimeMs": 400,
+  "popupClassesObservedByProbe": [
+    "TaskListThumbnailWnd",
+    "XamlExplorerHostIslandWindow",
+    "Xaml_WindowedPopupClass",
+    "tooltips_class32"
+  ],
+  "windowFilter": "顶层、可见、非 cloaked、非零面积；文字提示限 Explorer 进程。每轮六次离散采样。",
+  "rows": [
+    {
+      "number": 3,
+      "rep": 1,
+      "x": 1405,
+      "y": 1416,
+      "baseline": [],
+      "samples": [
+        {
+          "ms": 195,
+          "hitBar": true,
+          "anchorMatches": false,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 502,
+          "hitBar": true,
+          "anchorMatches": false,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 964,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 1607,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 2514,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 3514,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "rep": 2,
+      "x": 1405,
+      "y": 1416,
+      "baseline": [],
+      "samples": [
+        {
+          "ms": 193,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 515,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 962,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 1607,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 2514,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 3516,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        }
+      ]
+    },
+    {
+      "number": 1,
+      "rep": 1,
+      "x": 1405,
+      "y": 1416,
+      "baseline": [],
+      "samples": [
+        {
+          "ms": 195,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 506,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 956,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 1606,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 2516,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 3509,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        }
+      ]
+    },
+    {
+      "number": 1,
+      "rep": 2,
+      "x": 1405,
+      "y": 1416,
+      "baseline": [],
+      "samples": [
+        {
+          "ms": 195,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 509,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 962,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 1606,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 2506,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        },
+        {
+          "ms": 3511,
+          "hitBar": true,
+          "anchorMatches": true,
+          "aligned": false,
+          "popups": []
+        }
+      ]
+    }
+  ],
+  "limitation": "未切换系统布局；新宿主类、进程内直接绘制或采样间隙的瞬时弹层不在此观测结论内。"
+}

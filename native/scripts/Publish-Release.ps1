@@ -52,10 +52,23 @@ $releaseFiles=$payloadFiles+@($checksum)
 function Get-TargetRelease {
     # Project the required metadata in gh. Release descriptions may span lines
     # and are irrelevant to checksum and publishing decisions.
-    $query = 'map(select(.tag_name == "{0}")) | first | if . == null then null else {{tag_name,draft,target_commitish,html_url,assets:[.assets[] | {{name,digest,size}}]}} end' -f $tag
-    $json = & gh api "repos/$Repository/releases?per_page=100" --jq $query
+    if ($script:releaseId) {
+        $json = & gh api "repos/$Repository/releases/$script:releaseId"
+    } else {
+        $parts = $Repository -split '/'
+        $query = 'query { repository(owner:"OWNER",name:"REPO") { releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}) { nodes { databaseId tagName } } } }'
+        $query = $query.Replace('OWNER', $parts[0]).Replace('REPO', $parts[1])
+        # GraphQL lists authenticated drafts even when REST list responses lag.
+        $json = & gh api graphql -f ("query=" + $query)
+        if ($LASTEXITCODE -ne 0) { throw '无法读取发行列表。' }
+        $nodes = @((($json -join "`n" | ConvertFrom-Json).data.repository.releases.nodes) | Where-Object tagName -CEQ $tag)
+        if ($nodes.Count -gt 1) { throw '发现同标签的多份发行记录，请核对后再发布。' }
+        if ($nodes.Count -eq 0) { return }
+        $script:releaseId = $nodes[0].databaseId
+        $json = & gh api "repos/$Repository/releases/$script:releaseId"
+    }
     if ($LASTEXITCODE -ne 0) { throw '无法读取目标发行版。' }
-    if ($json) { return ($json -join "`n" | ConvertFrom-Json) }
+    return ($json -join "`n" | ConvertFrom-Json)
 }
 $priorProxy=$env:HTTPS_PROXY
 try {
@@ -77,8 +90,17 @@ try {
     if($existing -and -not $existing.draft -and -not $VerifyOnly){throw '该版本已公开，请使用新版本号，不覆盖已发布文件。'}
     # Publish only the explicit files, after all uploads and hashes succeed.
     if(-not $existing) {
-        & gh release create $tag @releaseFiles --repo $Repository --target $sourceCommit --draft --title ('折页 '+$version) --notes-file $NotesFile
-        if($LASTEXITCODE -ne 0){throw '发行包上传未完成，草稿保留，可再次运行本脚本续传。'}
+        $request = Join-Path $stage 'create-release.json'
+        @{tag_name=$tag;target_commitish=$sourceCommit;draft=$true;name=('折页 '+$version);body=[IO.File]::ReadAllText($NotesFile)} |
+            ConvertTo-Json | Set-Content -LiteralPath $request -Encoding utf8
+        $created = & gh api --method POST "repos/$Repository/releases" --input $request
+        if ($LASTEXITCODE -ne 0) { throw '创建草稿失败，请核对发行记录后重试。' }
+        $script:releaseId = (($created -join "`n") | ConvertFrom-Json).id
+        if (!$script:releaseId) { throw '草稿没有返回有效 ID。' }
+        foreach ($file in $releaseFiles) {
+            & gh release upload $tag $file --repo $Repository
+            if ($LASTEXITCODE -ne 0) { throw '发行包上传未完成，草稿保留，可再次运行续传。' }
+        }
     } elseif($existing.draft -and -not $VerifyOnly) {
         if($existing.target_commitish -ne $sourceCommit){throw '已有草稿绑定其他源码提交，请检查后使用新版本号。'}
         foreach($file in $releaseFiles) {
