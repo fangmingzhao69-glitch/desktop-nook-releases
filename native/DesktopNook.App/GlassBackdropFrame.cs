@@ -8,12 +8,14 @@ namespace DesktopNook.App;
 // the panel is rendered into an animation snapshot.
 internal sealed class GlassBackdropFrame
 {
+    internal readonly record struct Rim(int Left, int Top, int Right, int Bottom, double Scale);
+
     private byte[]? _output, _scratch;
     private WriteableBitmap? _bitmap;
     internal long BufferBytes => (_output?.LongLength ?? 0) + (_scratch?.LongLength ?? 0);
     internal void Clear() { _output = null; _scratch = null; _bitmap = null; }
 
-    internal BitmapSource Create(byte[] pixels, int width, int height, int stride, double radius)
+    internal BitmapSource Create(byte[] pixels, int width, int height, int stride, double radius, Rim? rim = null)
     {
         const int reduction = 3;
         int w = (width + reduction - 1) / reduction, h = (height + reduction - 1) / reduction;
@@ -44,8 +46,64 @@ internal sealed class GlassBackdropFrame
         }
         if (_bitmap is null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
             _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-        _bitmap.WritePixels(new System.Windows.Int32Rect(0, 0, w, h), _output!, w * 4, 0);
+        byte[] frame = _output!;
+        if (rim is { } edge)
+        {
+            RefractRim(frame, _scratch!, w, h, reduction, edge);
+            frame = _scratch!;
+        }
+        _bitmap.WritePixels(new System.Windows.Int32Rect(0, 0, w, h), frame, w * 4, 0);
         return _bitmap;
+    }
+
+    private static void RefractRim(byte[] source, byte[] destination, int width, int height, int reduction, Rim rim)
+    {
+        // Reuse the blur workspace. Only the perimeter of the panel needs resampling.
+        Buffer.BlockCopy(source, 0, destination, 0, source.Length);
+        double scale = rim.Scale / reduction;
+        double band = 12 * scale, corner = 13 * scale;
+        double left = rim.Left / (double)reduction, right = rim.Right / (double)reduction;
+        double top = rim.Top / (double)reduction, bottom = rim.Bottom / (double)reduction;
+        int xStart = Math.Max(0, (int)Math.Floor(left)), xEnd = Math.Min(width, (int)Math.Ceiling(right));
+        int yStart = Math.Max(0, (int)Math.Floor(top)), yEnd = Math.Min(height, (int)Math.Ceiling(bottom));
+        int innerStart = Math.Clamp((int)Math.Ceiling(left + band + corner), xStart, xEnd);
+        int innerEnd = Math.Clamp((int)Math.Floor(right - band - corner), innerStart, xEnd);
+        double centerX = (left + right) / 2, centerY = (top + bottom) / 2;
+        for (int y = yStart; y < yEnd; y++)
+        {
+            bool middle = y >= top + band + corner && y < bottom - band - corner;
+            for (int x = xStart; x < xEnd; x++)
+            {
+                if (middle && x == innerStart && innerEnd > innerStart) x = innerEnd;
+                if (x >= xEnd) break;
+                double dx = x + .5 - centerX, dy = y + .5 - centerY;
+                double qx = Math.Abs(dx) - (right - left) / 2 + corner;
+                double qy = Math.Abs(dy) - (bottom - top) / 2 + corner;
+                double ox = Math.Max(qx, 0), oy = Math.Max(qy, 0);
+                double length = Math.Sqrt(ox * ox + oy * oy);
+                double distance = corner - length - Math.Min(0, Math.Max(qx, qy));
+                if (distance < 0 || distance >= band) continue;
+
+                double nx = length > 0 ? Math.Sign(dx) * ox / length : qx > qy ? Math.Sign(dx) : 0;
+                double ny = length > 0 ? Math.Sign(dy) * oy / length : qy >= qx ? Math.Sign(dy) : 0;
+                double depth = 1 - distance / band;
+                double offset = 8 * scale * depth * depth;
+                double sx = Math.Clamp(x - nx * offset, 0, width - 1);
+                double sy = Math.Clamp(y - ny * offset, 0, height - 1);
+                int x0 = (int)sx, y0 = (int)sy;
+                int x1 = Math.Min(x0 + 1, width - 1), y1 = Math.Min(y0 + 1, height - 1);
+                double fx = sx - x0, fy = sy - y0;
+                double lowerLight = Math.Max(0, .46 * nx + .54 * ny);
+                double lip = 1 - .12 * lowerLight * Math.Max(0, 1 - Math.Abs(distance / scale - 5) / 4);
+                int target = (y * width + x) * 4;
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    double upper = source[(y0 * width + x0) * 4 + channel] * (1 - fx) + source[(y0 * width + x1) * 4 + channel] * fx;
+                    double lower = source[(y1 * width + x0) * 4 + channel] * (1 - fx) + source[(y1 * width + x1) * 4 + channel] * fx;
+                    destination[target + channel] = (byte)Math.Round((upper * (1 - fy) + lower * fy) * lip);
+                }
+            }
+        }
     }
 
     private static void Blur(byte[] source, byte[] target, int width, int height, int radius, bool horizontal)

@@ -9,6 +9,21 @@
  StateChanged="OnStateChanged" Closing="OnClosing" PreviewKeyDown="OnKeyDown" DragOver="OnDragOver"
  DragLeave="OnDragLeave" Drop="OnDrop">
  <Window.Resources>
+  <!-- Same type as the category tabs, drawn directly on the panel surface. -->
+  <Style x:Key="PanelLabelText" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="FontWeight" Value="Normal"/>
+   <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+   <Setter Property="SnapsToDevicePixels" Value="True"/>
+  </Style>
+  <Style x:Key="PanelFooterButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="FontWeight" Value="Normal"/>
+   <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+   <Setter Property="SnapsToDevicePixels" Value="True"/>
+  </Style>
   <Style x:Key="PanelPinButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="local:UiMotion.Feedback" Value="{x:Null}"/>
    <Setter Property="Width" Value="88"/>
@@ -109,7 +124,9 @@
        <Grid.ColumnDefinitions><ColumnDefinition x:Name="LauncherColumn" Width="61*"/><ColumnDefinition Width="5"/><ColumnDefinition x:Name="NotesColumn" Width="39*"/></Grid.ColumnDefinitions>
        <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="36"/></Grid.RowDefinitions>
        <Border Grid.RowSpan="3" Background="{DynamicResource GlassNavigationSurfaceBrush}" IsHitTestVisible="False"/>
-       <Border Grid.Column="2" Grid.RowSpan="4" Background="{DynamicResource GlassReadingSurfaceBrush}" IsHitTestVisible="False"/>
+       <Border Grid.Column="2" Grid.RowSpan="3" Background="{DynamicResource GlassReadingSurfaceBrush}" IsHitTestVisible="False"/>
+       <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{DynamicResource GlassFooterBrush}"
+               BorderBrush="{DynamicResource GlassFooterLineBrush}" BorderThickness="0,1,0,0" IsHitTestVisible="False"/>
        <Rectangle x:Name="PaperGrid" Grid.RowSpan="4" Fill="{DynamicResource FoldGridPattern}" IsHitTestVisible="False"/>
        <Rectangle x:Name="PaperRules" Grid.Column="2" Grid.RowSpan="4" Margin="0,92,0,36" Fill="{DynamicResource FoldRulePattern}" IsHitTestVisible="False"/>
        <DockPanel Margin="24,0" VerticalAlignment="Center">
@@ -139,8 +156,8 @@
              <Border Width="54" Height="54" CornerRadius="12" Margin="0,0,0,4" Background="{DynamicResource IconPlateBrush}">
               <local:ShellIcon IconPath="{Binding Path}" IsRecycleBin="{Binding Recycle}" Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center"/>
              </Border>
-             <Border Background="{DynamicResource IconCaptionBrush}" CornerRadius="5" Padding="5,1" MaxWidth="96">
-              <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="86" TextAlignment="Center"/>
+             <Border Padding="5,1" MaxWidth="96">
+              <TextBlock Text="{Binding Name}" Style="{StaticResource PanelLabelText}" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="86" TextAlignment="Center"/>
              </Border>
             </StackPanel>
            </Button>
@@ -155,19 +172,20 @@
         <Border x:Name="OrderMarker" Width="3" Background="{DynamicResource AccentInkBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
         <Border x:Name="DropOutline" BorderBrush="{DynamicResource AccentInkBrush}" BorderThickness="2" Background="#183D63B0" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False"/>
        </Grid>
-       <Border Grid.Row="3" Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+       <Border Grid.Row="3" Background="{DynamicResource PanelFooterSurfaceBrush}" BorderBrush="{DynamicResource PanelFooterLineBrush}" BorderThickness="0,1,0,0">
         <Grid Margin="20,0">
          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <TextBlock x:Name="Summary" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="Summary" Style="{StaticResource PanelLabelText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
           <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentInkBrush}" Margin="0,0,6,0"/>
-          <TextBlock x:Name="Status" Text="已保存" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Status" Text="已保存" Style="{StaticResource PanelLabelText}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
          </StackPanel>
          <Button x:Name="TaskbarNameHelp" Grid.Column="2" Visibility="Collapsed" Click="OnTaskbarNameHelp"
-          FontSize="11" Foreground="{DynamicResource AccentInkBrush}" Background="{DynamicResource SelectionBrush}" Padding="8,4"
+          Style="{StaticResource PanelFooterButton}" Foreground="{DynamicResource AccentInkBrush}" Background="{DynamicResource PanelFooterActionBrush}" Padding="8,4"
           Margin="8,0,0,0" VerticalAlignment="Center" Content="修复任务栏旧名称"/>
          <Button x:Name="UpdateAvailableButton" Grid.Column="3" Visibility="Collapsed" Click="OnUpdateAvailable" AutomationProperties.Name="发现新版本，点击更新"
-          FontSize="11" Foreground="{DynamicResource AccentInkBrush}" Background="{DynamicResource SelectionBrush}" Padding="8,4"
+          Style="{StaticResource PanelFooterButton}" Foreground="{DynamicResource AccentInkBrush}" Background="{DynamicResource PanelFooterActionBrush}" Padding="8,4"
           Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="查看 GitHub 更新说明，确认后下载更新"/>
         </Grid>
        </Border>

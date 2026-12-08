@@ -20,6 +20,7 @@ internal sealed class GlassBackdropCapture : IDisposable
     private readonly GlassBackdropFrame _softFrame = new();
     private int _imageWidth, _imageHeight;
     private double _imageRadius;
+    private GlassBackdropFrame.Rim? _imageRim;
     private ulong _signature;
     private nint[] _filter = [];
     private int _hostWidth, _hostHeight;
@@ -50,7 +51,7 @@ internal sealed class GlassBackdropCapture : IDisposable
         { Status = "capture API unavailable"; }
     }
 
-    internal BitmapSource? Capture(NativeRect rect, nint[] excluded, double softenRadius = 0)
+    internal BitmapSource? Capture(NativeRect rect, nint[] excluded, double softenRadius = 0, GlassBackdropFrame.Rim? rim = null)
     {
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         if (GetSystemMetrics(80) != 1) { Status = "capture unavailable for this display configuration"; return null; }
@@ -81,12 +82,12 @@ internal sealed class GlassBackdropCapture : IDisposable
         ulong signature = 14695981039346656037;
         for (int p = 0; p + 3 < _pixels.Length; p += 148)
             signature = unchecked((signature ^ BitConverter.ToUInt32(_pixels, p)) * 1099511628211);
-        if (_image is not null && _imageWidth == _width && _imageHeight == _height && _imageRadius == softenRadius && signature == _signature)
+        if (_image is not null && _imageWidth == _width && _imageHeight == _height && _imageRadius == softenRadius && _imageRim == rim && signature == _signature)
         { Status = "unchanged"; return _image; }
-        var image = softenRadius > 0 ? _softFrame.Create(_pixels, _width, _height, _stride, softenRadius)
+        var image = softenRadius > 0 ? _softFrame.Create(_pixels, _width, _height, _stride, softenRadius, rim)
             : BitmapSource.Create(_width, _height, 96, 96, PixelFormats.Bgra32, null, _pixels, _stride);
         if (softenRadius <= 0) image.Freeze();
-        _image = image; _signature = signature; _imageWidth = _width; _imageHeight = _height; _imageRadius = softenRadius;
+        _image = image; _signature = signature; _imageWidth = _width; _imageHeight = _height; _imageRadius = softenRadius; _imageRim = rim;
         Status = "captured";
         return image;
     }

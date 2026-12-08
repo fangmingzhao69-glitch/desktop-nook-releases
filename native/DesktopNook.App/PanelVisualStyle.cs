@@ -73,7 +73,8 @@ public partial class MainWindow
         GlassSheen.Opacity = clearGlass ? .5 : 1;
         Surface.BorderBrush = clearGlass
             ? new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(180,255,255,255),0),
-                new(Color.FromArgb(45,255,255,255),.4), new(Color.FromArgb(42,0,0,0),.78), new(Color.FromArgb(85,255,255,255),1) },new Point(0,0),new Point(.6,1))
+                new(Color.FromArgb(88,244,250,255),.22), new(Color.FromArgb(25,244,250,255),.54),
+                new(Color.FromArgb(48,11,36,48),.84), new(Color.FromArgb(95,223,244,253),1) },new Point(0,0),new Point(.6,1))
             : enabled ? new SolidColorBrush(Color.FromArgb(150, 255, 255, 255)) : ThemePalette.Brush("FoldEdgeBrush");
         Brush Tint(string key, byte alpha)
         {
@@ -82,7 +83,7 @@ public partial class MainWindow
             brush.Freeze();
             return brush;
         }
-        Resources["NoteSurfaceBrush"] = clearGlass ? Tint("SurfaceBrush", 30) : enabled ? Tint("SurfaceBrush", 210) : ThemePalette.Brush("SurfaceBrush");
+        Resources["NoteSurfaceBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)175 : (byte)170) : enabled ? Tint("SurfaceBrush", 210) : ThemePalette.Brush("SurfaceBrush");
         Resources["NoteBorderBrush"] = clearGlass ? Tint("TextPrimaryBrush", 24) : ThemePalette.Brush("LineBrush");
         Resources["NoteAccentThickness"] = clearGlass ? new Thickness(0) : new Thickness(3,0,0,0);
         Resources["NoteMetaBrush"] = clearGlass ? Tint("SurfaceBrush", 25) : ThemePalette.Brush("SurfaceSubtleBrush");
@@ -101,14 +102,44 @@ public partial class MainWindow
         }
         else Resources["GlassNavigationSurfaceBrush"] = Brushes.Transparent;
         Resources["IconPlateBrush"] = Brushes.Transparent;
-        Resources["IconCaptionBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)162 : (byte)145) : Brushes.Transparent;
-        Resources["GlassReadingSurfaceBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)163 : (byte)160) : Brushes.Transparent;
         if (clearGlass)
         {
+            var color = ThemePalette.Brush("CanvasBrush").Color;
+            byte opacity = ThemePalette.IsDark ? (byte)163 : (byte)160;
+            var reading = new LinearGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(opacity, color.R, color.G, color.B), 0),
+                new(Color.FromArgb(opacity, color.R, color.G, color.B), .72),
+                new(Color.FromArgb(32, color.R, color.G, color.B), 1)
+            }, new Point(0, 0), new Point(0, 238)) { MappingMode = BrushMappingMode.Absolute };
+            reading.Freeze();
+            Resources["GlassReadingSurfaceBrush"] = reading;
+        }
+        else Resources["GlassReadingSurfaceBrush"] = Brushes.Transparent;
+        bool dark = ThemePalette.IsDark;
+        Resources["PanelFooterSurfaceBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("SurfaceSubtleBrush");
+        Resources["PanelFooterLineBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("LineBrush");
+        Resources["PanelFooterActionBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("SelectionBrush");
+        Resources["GlassFooterLineBrush"] = clearGlass ? Tint("SurfaceBrush", dark ? (byte)55 : (byte)88) : Brushes.Transparent;
+        if (clearGlass)
+        {
+            var footer = new LinearGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(dark ? (byte)28 : (byte)44, 228, 245, 255), 0),
+                new(Colors.Transparent, .45),
+                new(Color.FromArgb(dark ? (byte)42 : (byte)36, 30, 67, 90), 1)
+            }, new Point(0, 0), new Point(0, 1));
+            footer.Freeze();
+            Resources["GlassFooterBrush"] = footer;
             Resources["FoldCreaseShadeBrush"] = Tint("TextPrimaryBrush", 12);
             Resources["FoldCreaseLightBrush"] = Tint("SurfaceBrush", 25);
         }
-        else { Resources.Remove("FoldCreaseShadeBrush"); Resources.Remove("FoldCreaseLightBrush"); }
+        else
+        {
+            Resources["GlassFooterBrush"] = Brushes.Transparent;
+            Resources.Remove("FoldCreaseShadeBrush");
+            Resources.Remove("FoldCreaseLightBrush");
+        }
         // Keep the open launcher area clear; navigation, captions and notes
         // receive local reading surfaces instead of a dense full-panel tint.
         GlassBackdropTint.Fill = Tint("CanvasBrush", ThemePalette.IsDark ? (byte)92 : (byte)80);

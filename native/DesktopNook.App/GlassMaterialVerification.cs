@@ -59,6 +59,7 @@ internal static class GlassMaterialVerification
         check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "重新展开及切回玻璃主题复用同一原生采集器");
         main.GlassMaterial!.ResetDisplay(); await Task.Delay(1000);
         check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "显示区域刷新保留原生采集器并恢复有效背景");
+        main.IsHitTestVisible = false;
         board.Content = ReferenceBackdrop(); await Task.Delay(1100);
         GroupPreviewVerification.Snapshot(main, Path.Combine(root, "glass-material-final.png"));
         foreach (string mode in new[] { "light", "dark" })
@@ -67,7 +68,7 @@ internal static class GlassMaterialVerification
             await Task.Delay(1100);
             var tint = ((SolidColorBrush)main.GlassBackdropTint.Fill).Color;
             check(tint.A <= 112, mode + " 玻璃主体保留超过一半的背景色透出");
-            foreach (string key in new[] { "IconCaptionBrush", "GlassReadingSurfaceBrush" })
+            foreach (string key in new[] { "NoteSurfaceBrush" })
             {
                 var local = ((SolidColorBrush)main.Resources[key]).Color;
                 double alpha = 1 - (1 - tint.A / 255d) * (1 - local.A / 255d);
@@ -85,6 +86,39 @@ internal static class GlassMaterialVerification
             }
             GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-" + mode + ".png"));
         }
+        var scene = new Grid() { Background = Brushes.WhiteSmoke };
+        scene.ColumnDefinitions.Add(new ColumnDefinition());
+        scene.ColumnDefinitions.Add(new ColumnDefinition());
+        var darkPane = new Border { Background = Brushes.DarkSlateGray };
+        Grid.SetColumn(darkPane, 1);
+        scene.Children.Add(darkPane);
+        scene.Children.Add(new TextBlock { Text = "窗口背景\n模拟文字与边界", Margin = new Thickness(100), FontSize = 48, Foreground = Brushes.Black });
+        board.Content = scene;
+        await Task.Delay(1100);
+        GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-busy-dark.png"));
+        main.IsHitTestVisible = true;
+
+        // Identical input with and without the rim: background geometry should
+        // change near the perimeter while the middle and bitmap identity stay put.
+        const int side = 90;
+        var pixels = new byte[side * side * 4];
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                int offset = (y * side + x) * 4;
+                pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = (byte)(y * 2);
+                pixels[offset + 3] = 255;
+            }
+        var frame = new GlassBackdropFrame();
+        var plain = frame.Create(pixels, side, side, side * 4, 8);
+        var plainPixels = new byte[30 * 30 * 4];
+        plain.CopyPixels(plainPixels, 30 * 4, 0);
+        var rim = frame.Create(pixels, side, side, side * 4, 8, new(0, 0, side, side, 1));
+        var rimPixels = new byte[plainPixels.Length];
+        rim.CopyPixels(rimPixels, 30 * 4, 0);
+        check(ReferenceEquals(plain, rim) && plainPixels[15 * 4] != rimPixels[15 * 4] &&
+            plainPixels[(15 * 30 + 15) * 4] == rimPixels[(15 * 30 + 15) * 4],
+            "边缘折射改变周边背景且保持中心与位图复用");
     }
     internal static async Task RunCapture(string root)
     {
