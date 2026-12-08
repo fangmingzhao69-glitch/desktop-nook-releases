@@ -61,6 +61,30 @@ internal static class GlassMaterialVerification
         check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "显示区域刷新保留原生采集器并恢复有效背景");
         board.Content = ReferenceBackdrop(); await Task.Delay(1100);
         GroupPreviewVerification.Snapshot(main, Path.Combine(root, "glass-material-final.png"));
+        foreach (string mode in new[] { "light", "dark" })
+        {
+            ThemePalette.Apply(mode, "glass");
+            await Task.Delay(1100);
+            var tint = ((SolidColorBrush)main.GlassBackdropTint.Fill).Color;
+            check(tint.A <= 112, mode + " 玻璃主体保留超过一半的背景色透出");
+            foreach (string key in new[] { "IconCaptionBrush", "GlassReadingSurfaceBrush" })
+            {
+                var local = ((SolidColorBrush)main.Resources[key]).Color;
+                double alpha = 1 - (1 - tint.A / 255d) * (1 - local.A / 255d);
+                byte channel = mode == "dark" ? (byte)255 : (byte)0;
+                var background = Color.FromRgb((byte)(tint.R * alpha + channel * (1 - alpha)),
+                    (byte)(tint.G * alpha + channel * (1 - alpha)), (byte)(tint.B * alpha + channel * (1 - alpha)));
+                double Luminance(Color color)
+                {
+                    double Linear(byte value) => value / 255d <= .04045 ? value / 255d / 12.92 : Math.Pow((value / 255d + .055) / 1.055, 2.4);
+                    return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+                }
+                double ink = Luminance(ThemePalette.Brush("TextSecondaryBrush").Color), surface = Luminance(background);
+                check((Math.Max(ink, surface) + .05) / (Math.Min(ink, surface) + .05) >= 4.5,
+                    mode + " / " + key + " 在黑白极端背景上仍保留阅读对比度");
+            }
+            GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-" + mode + ".png"));
+        }
     }
     internal static async Task RunCapture(string root)
     {

@@ -28,7 +28,7 @@ internal static class PanelVisualStyle
         if (crystal) materialReady = true;
         // Unsupported composition keeps the readable opaque surface.
         byte surfaceAlpha = glassTheme ? ThemePalette.IsDark ? (byte)64 : (byte)76 : crystal ? (byte)150 : glass ? (byte)170 : (byte)226;
-        byte titleAlpha = glassTheme ? (byte)28 : glass ? (byte)130 : (byte)255;
+        byte titleAlpha = glassTheme ? ThemePalette.IsDark ? (byte)170 : (byte)165 : glass ? (byte)130 : (byte)255;
         main.ApplyPanelSurface(new SolidColorBrush(Color.FromArgb(!paper && materialReady && !glassTheme ? surfaceAlpha : (byte)255, canvas.R, canvas.G, canvas.B)),
             new SolidColorBrush(Color.FromArgb(glass && materialReady ? titleAlpha : (byte)255, title.R, title.G, title.B)), paper ? 1 : glass ? 0 : .32,
             paper ? 1 : glass ? 0 : .38);
@@ -70,7 +70,7 @@ public partial class MainWindow
     {
         GlassSheen.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         bool clearGlass = enabled && ThemePalette.Family.IsGlass;
-        GlassSheen.Opacity = clearGlass ? .7 : 1;
+        GlassSheen.Opacity = clearGlass ? .5 : 1;
         Surface.BorderBrush = clearGlass
             ? new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(180,255,255,255),0),
                 new(Color.FromArgb(45,255,255,255),.4), new(Color.FromArgb(42,0,0,0),.78), new(Color.FromArgb(85,255,255,255),1) },new Point(0,0),new Point(.6,1))
@@ -86,18 +86,32 @@ public partial class MainWindow
         Resources["NoteBorderBrush"] = clearGlass ? Tint("TextPrimaryBrush", 24) : ThemePalette.Brush("LineBrush");
         Resources["NoteAccentThickness"] = clearGlass ? new Thickness(0) : new Thickness(3,0,0,0);
         Resources["NoteMetaBrush"] = clearGlass ? Tint("SurfaceBrush", 25) : ThemePalette.Brush("SurfaceSubtleBrush");
+        if (clearGlass)
+        {
+            var color = ThemePalette.Brush("CanvasBrush").Color;
+            byte alpha = ThemePalette.IsDark ? (byte)168 : (byte)165;
+            var fade = new LinearGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(alpha, color.R, color.G, color.B), 0),
+                new(Color.FromArgb(alpha, color.R, color.G, color.B), .62),
+                new(Color.FromArgb(0, color.R, color.G, color.B), 1)
+            }, new Point(0, 0), new Point(0, 144)) { MappingMode = BrushMappingMode.Absolute };
+            fade.Freeze();
+            Resources["GlassNavigationSurfaceBrush"] = fade;
+        }
+        else Resources["GlassNavigationSurfaceBrush"] = Brushes.Transparent;
         Resources["IconPlateBrush"] = Brushes.Transparent;
-        Resources["IconCaptionBrush"] = Brushes.Transparent;
-        Resources["GlassReadingSurfaceBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)72 : (byte)95) : Brushes.Transparent;
+        Resources["IconCaptionBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)162 : (byte)145) : Brushes.Transparent;
+        Resources["GlassReadingSurfaceBrush"] = clearGlass ? Tint("CanvasBrush", ThemePalette.IsDark ? (byte)163 : (byte)160) : Brushes.Transparent;
         if (clearGlass)
         {
             Resources["FoldCreaseShadeBrush"] = Tint("TextPrimaryBrush", 12);
             Resources["FoldCreaseLightBrush"] = Tint("SurfaceBrush", 25);
         }
         else { Resources.Remove("FoldCreaseShadeBrush"); Resources.Remove("FoldCreaseLightBrush"); }
-        // Bound the background's luminance even over black/white content, so
-        // unplated labels remain readable while the continuous blur shows through.
-        GlassBackdropTint.Fill = Tint("CanvasBrush", ThemePalette.IsDark ? (byte)190 : (byte)185);
+        // Keep the open launcher area clear; navigation, captions and notes
+        // receive local reading surfaces instead of a dense full-panel tint.
+        GlassBackdropTint.Fill = Tint("CanvasBrush", ThemePalette.IsDark ? (byte)92 : (byte)80);
         if (clearGlass) (_glassMaterial ??= new GlassMaterialSurface(this)).Enable(true);
         else _glassMaterial?.Enable(false);
     }

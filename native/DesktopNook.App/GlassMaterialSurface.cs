@@ -82,7 +82,7 @@ internal sealed class GlassMaterialSurface : IDisposable
             var seen = new HashSet<nint> { handle };
             for (nint above = GetWindow(handle, 3); above != 0 && seen.Add(above) && seen.Count < 128; above = GetWindow(above, 3))
                 if (IsWindowVisible(above)) excluded.Add(above);
-            var frame = _capture.Capture(rect, excluded.ToArray(), 22 * dpi);
+            var frame = _capture.Capture(rect, excluded.ToArray(), 10 * dpi);
             if (_stopPending || !_enabled || _owner.WindowState == WindowState.Minimized) return;
             Status = _capture.Status;
             if (frame is null)
