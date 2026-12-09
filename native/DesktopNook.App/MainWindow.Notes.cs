@@ -95,7 +95,7 @@ public partial class MainWindow
         };
         _notesStatus.Foreground = Brush("TextSecondaryBrush");
         _notesStatus.TextTrimming = TextTrimming.CharacterEllipsis;
-        AddFooterContent(NotesButton("重试", _ => FlushNotes()), Dock.Right);
+        AddFooterContent(NotesButton("重试", _ => SaveNotesInBackground()), Dock.Right);
         AddFooterContent(NotesButton("导出 Markdown", _ => ExportNotes()), Dock.Right);
         AddFooterContent(_notesStatus, Dock.Left);
         var footerSurface = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
@@ -114,8 +114,8 @@ public partial class MainWindow
             DockPanel.SetDock(content, dock);
             footer.Children.Add(content);
         }
-        _notesSave.Tick+=(_,_)=>{_notesSave.Stop();FlushNotes(false);};
-        _notesDeadline.Tick+=(_,_)=>{_notesDeadline.Stop();FlushNotes(false);};
+        _notesSave.Tick += (_, _) => SaveNotesInBackground();
+        _notesDeadline.Tick += (_, _) => SaveNotesInBackground();
         _notesSearch.Tick+=(_,_)=>{if(_notesComposing||_noteDragHandle is not null)return;_notesSearch.Stop();RenderNoteCards();};
         SessionEndingCancelEventHandler ending=(_,e)=>{if(!FlushNotes(false))e.Cancel=true;};Application.Current.SessionEnding+=ending;
         Closed+=(_,_)=>{Application.Current.SessionEnding-=ending;_notesSave.Stop();_notesDeadline.Stop();_notesSearch.Stop();};
@@ -143,21 +143,129 @@ public partial class MainWindow
     private void NotesChanged(bool body=false,ProjectNote? note=null)
     {
         if(_renderingNotes)return;
-        _notesDirty=true;_shutter.InvalidateSnapshot();
+        _notesDirty=true;_notesEdit++;_shutter.InvalidateSnapshot();
         if(body&&note is not null)note.ModifiedUtc=DateTime.UtcNow;
         _notesStatus.Text=(NoteProject?.Name??"便签")+" · 保存中…";
         _notesSave.Stop();_notesSave.Start();if(!_notesDeadline.IsEnabled)_notesDeadline.Start();
     }
-    internal bool FlushNotes(bool showError=true)
+    private long _notesEdit;
+    private Task<NotesWrite>? _notesWrite;
+    private bool _notesSaveAgain;
+    private sealed record NotesWrite(long Edit, NotesState Snapshot, Exception? Error);
+
+    internal void SaveNotesInBackground()
     {
-        if(NotesDraft is null)return true;
-        if(_notesComposing){_notesStatus.Text="请先确认输入法文字，再完成操作";return false;}
-        if(!_notesDirty)return true;
-        _notesSave.Stop();_notesDeadline.Stop();
-        try{NotesStore.Commit(NotesDraft);_notesDirty=false;_notesStatus.Text=(NoteProject?.Name??"便签")+" · 已保存到本地";_notesStatus.ToolTip=null;return true;}
-        catch(Exception ex){_notesStatus.Text="保存失败 · 草稿已保留，请重试或导出";_notesStatus.ToolTip=ex.Message;
-            if(showError){_interactions++;try{UiDialogs.Show(this,"便签保存失败，草稿仍保留在当前窗口。请重试或导出后再操作。\n"+ex.Message,"便签保存失败");}finally{_interactions--;}}return false;}
+        _notesSave.Stop();
+        _notesDeadline.Stop();
+        if (!_notesDirty || _notesComposing) return;
+        if (_notesWrite is not null)
+        {
+            _notesSaveAgain = true;
+            return;
+        }
+
+        var snapshot = NotesDraft.Copy();
+        var store = NotesStore;
+        long edit = _notesEdit;
+        var write = Task.Run(() =>
+        {
+            try { store.Commit(snapshot); return new NotesWrite(edit, snapshot, null); }
+            catch (Exception error) { return new NotesWrite(edit, snapshot, error); }
+        });
+        _notesWrite = write;
+        _ = FinishNotesWriteAsync(write);
     }
+
+    private async Task FinishNotesWriteAsync(Task<NotesWrite> write)
+    {
+        var result = await write;
+        if (!ReferenceEquals(write, _notesWrite)) return; // A synchronous barrier has already consumed it.
+        CompleteNotesWrite(result);
+        bool saveAgain = _notesSaveAgain;
+        _notesSaveAgain = false;
+        if (saveAgain && result.Error is null) SaveNotesInBackground();
+    }
+
+    private void CompleteNotesWrite(NotesWrite result)
+    {
+        _notesWrite = null;
+        if (result.Error is { } error)
+        {
+            ShowNoteWriteError(error, false);
+            return;
+        }
+        NotesDraft.Revision = result.Snapshot.Revision;
+        if (_notesEdit != result.Edit) return;
+        NoteWriteSucceeded();
+    }
+
+    private void NoteWriteSucceeded()
+    {
+        _notesDirty = false;
+        _notesStatus.Text = (NoteProject?.Name ?? "便签") + " · 已保存到本地";
+        _notesStatus.ToolTip = null;
+    }
+
+    private void ShowNoteWriteError(Exception error, bool showDialog)
+    {
+        _notesStatus.Text = "保存失败 · 草稿已保留，请重试或导出";
+        _notesStatus.ToolTip = error.Message;
+        if (!showDialog) return;
+        _interactions++;
+        try { UiDialogs.Show(this, "便签保存失败，草稿仍保留在当前窗口。请重试或导出后再操作。\n" + error.Message, "便签保存失败"); }
+        finally { _interactions--; }
+    }
+
+    internal bool FlushNotes(bool showError = true)
+    {
+        if (NotesDraft is null) return true;
+        if (_notesComposing)
+        {
+            _notesStatus.Text = "请先确认输入法文字，再完成操作";
+            return false;
+        }
+        _notesSave.Stop();
+        _notesDeadline.Stop();
+        _notesSaveAgain = false;
+        // Close, update and structural changes keep their save barrier. The disk
+        // worker never awaits the dispatcher, so it can finish while we wait.
+        if (_notesWrite is { } pending) CompleteNotesWrite(pending.GetAwaiter().GetResult());
+        if (!_notesDirty) return true;
+        try
+        {
+            NotesStore.Commit(NotesDraft);
+            NoteWriteSucceeded();
+            return true;
+        }
+        catch (Exception error)
+        {
+            ShowNoteWriteError(error, showError);
+            return false;
+        }
+    }
+    private async Task<bool> WaitForNotesAsync()
+    {
+        if (_notesComposing)
+        {
+            _notesStatus.Text = "请先确认输入法文字，再完成操作";
+            return false;
+        }
+        _notesSaveAgain = false;
+        while (_notesDirty)
+        {
+            if (_notesWrite is null) SaveNotesInBackground();
+            if (_notesWrite is not { } write) return false;
+            var result = await write;
+            if (ReferenceEquals(write, _notesWrite)) CompleteNotesWrite(result);
+            if (result.Error is { } error)
+            {
+                ShowNoteWriteError(error, true);
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void ChangeNotes(Action action)
     {
         if(!FlushNotes())return;
@@ -545,12 +653,23 @@ public partial class MainWindow
     }
     private async Task<(string Helper,string Plan,string Version)> StageUpdateWithNotesAsync(string source,string target)
     {
-        if(!FlushNotes())throw new IOException("便签尚未保存，更新已停止。");
-        if(!StopTaskbarAppearance())throw new IOException("任务栏外观组件尚未退出，更新已停止。");
-        IsEnabled=false;
-        try{return await Task.Run(()=>LocalUpdater.Stage(source,target,Store.DataDirectory,App.IsSandbox?App.SandboxRoot:null,options:App.Options,state:Store.State));}
-          catch{_=RestoreSavedTaskbarAppearanceAsync();throw;}
-        finally{IsEnabled=true;}
+        if (_notesComposing) throw new IOException("请先确认输入法文字，再更新折页。");
+        IsEnabled = false;
+        bool stopped = false;
+        try
+        {
+            if (!await WaitForNotesAsync()) throw new IOException("便签尚未保存，更新已停止。");
+            if (!StopTaskbarAppearance()) throw new IOException("任务栏外观组件尚未退出，更新已停止。");
+            stopped = true;
+            return await Task.Run(() => LocalUpdater.Stage(source, target, Store.DataDirectory,
+                App.IsSandbox ? App.SandboxRoot : null, options: App.Options, state: Store.State));
+        }
+        catch
+        {
+            if (stopped) _ = RestoreSavedTaskbarAppearanceAsync();
+            throw;
+        }
+        finally { IsEnabled = true; }
     }
     private bool _notesVisualsParked;
     private void ParkNotesVisuals()

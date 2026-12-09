@@ -60,6 +60,15 @@ internal static class GlassMaterialVerification
         main.GlassMaterial!.ResetDisplay(); await Task.Delay(1000);
         check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "显示区域刷新保留原生采集器并恢复有效背景");
         main.IsHitTestVisible = false;
+        main.GlassMaterial.EnterFallbackForVerification();
+        main.GlassMaterial.RefreshVisibility();
+        await Task.Delay(350);
+        check(main.GlassMaterial is { Running: false, HasFrame: false, BufferBytes: 0, CaptureInstances: 1 },
+            "玻璃回退后停止定时采集，释放缓冲并保持采集器实例");
+        main.GlassMaterial.ResetDisplay();
+        await Task.Delay(900);
+        check(main.GlassMaterial is { Running: true, HasFrame: true, CaptureInstances: 1 },
+            "显示变化使回退材质恢复采样");
         board.Content = ReferenceBackdrop(); await Task.Delay(1100);
         GroupPreviewVerification.Snapshot(main, Path.Combine(root, "glass-material-final.png"));
         foreach (string mode in new[] { "light", "dark" })

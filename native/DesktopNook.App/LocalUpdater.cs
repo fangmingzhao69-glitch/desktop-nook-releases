@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DesktopNook.Core;
 
 namespace DesktopNook.App;
 
@@ -18,6 +19,11 @@ internal sealed class UpdatePlan
     public int ProcessId {get;set;}
     public string StateFingerprint {get;set;}="";
     public bool? CloseEndsProcess {get;set;}
+    public SortedDictionary<string,string>? CandidateInventory {get;set;}
+    public SortedDictionary<string,string>? HelperInventory {get;set;}
+    public SortedDictionary<string,string>? MetadataInventory {get;set;}
+    public SortedDictionary<string,string>? PreviousInventory {get;set;}
+    public string? DownloadFolder {get;set;}
 }
 internal static class LocalUpdater
 {
@@ -49,6 +55,11 @@ internal static class LocalUpdater
         options?.PersistForUpdate();
         var metadata=Path.Combine(dir,"metadata-backup");Directory.CreateDirectory(metadata);
         foreach(var name in new[]{"state.json","state.json.bak","item-order.json","item-order.json.bak","migration.json","category-policy.json","category-policy.json.bak","preferences.json","preferences.json.bak","storage.json"}){var file=Path.Combine(dataRoot,name);if(File.Exists(file))File.Copy(file,Path.Combine(metadata,name),false);}
+        foreach (string log in Directory.EnumerateFiles(dataRoot, "manifest-sync-*"))
+        {
+            if ((File.GetAttributes(log) & FileAttributes.ReparsePoint) == 0)
+                File.Copy(log, Path.Combine(metadata, Path.GetFileName(log)), false);
+        }
         var vault=Path.Combine(dataRoot,"vault");if(Directory.Exists(vault))foreach(var folder in Directory.EnumerateDirectories(vault)){if(Guid.TryParseExact(Path.GetFileName(folder),"N",out _)&&File.Exists(Path.Combine(folder,"entry.json"))){var dest=Path.Combine(metadata,"vault",Path.GetFileName(folder));Directory.CreateDirectory(dest);File.Copy(Path.Combine(folder,"entry.json"),Path.Combine(dest,"entry.json"),false);}}
         var notes=Path.Combine(dataRoot,"Notes");if(Directory.Exists(notes))DesktopNook.Core.VerifiedContent.Copy(notes,Path.Combine(metadata,"Notes"));
         foreach (var name in new[] { "settings.json", "settings.json.bak", "Engine/settings.json", "Engine/start.json", "Engine/system.json" })
@@ -69,40 +80,109 @@ internal static class LocalUpdater
         var plan=new UpdatePlan{Target=target,Candidate=staged,CandidateHash=Hash(staged),PreviousHash=Hash(target),Version=candidate.Version.ToString(),DataRoot=Path.GetFullPath(dataRoot),Sandbox=sandbox,Installer=candidate.Installer,ProcessId=processId??Environment.ProcessId};
         if(state is not null)plan.StateFingerprint=Fingerprint(state);
         plan.CloseEndsProcess=options?.CloseEndsProcess;
+        plan.CandidateInventory = VerifiedContent.Snapshot(staged);
+        plan.HelperInventory = VerifiedContent.Snapshot(helper);
+        plan.MetadataInventory = VerifiedContent.Snapshot(metadata);
+        plan.PreviousInventory = VerifiedContent.Snapshot(target);
+        string? downloadFolder = Path.GetDirectoryName(source);
+        string? downloadName = Path.GetFileName(downloadFolder);
+        if (downloadName is not null && IsDownloadFolder(downloadName) &&
+            SamePath(Path.GetDirectoryName(downloadFolder)!, Path.Combine(dataRoot, "updates")) &&
+            Path.GetFileName(source).Equals("candidate.exe", StringComparison.OrdinalIgnoreCase) &&
+            VerifiedContent.Equal(plan.CandidateInventory, VerifiedContent.Snapshot(source)))
+            plan.DownloadFolder = downloadName;
         var planFile=Path.Combine(dir,"update.json");File.WriteAllText(planFile,JsonSerializer.Serialize(plan,Json));
         return(helper,planFile,plan.Version);
     }
-    private static void PruneConfirmedBackups(string dataRoot, string target, string retained)
+    private static bool SamePath(string a, string b) =>
+        Path.GetFullPath(a).Equals(Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDownloadFolder(string name) =>
+        name.StartsWith("download-", StringComparison.Ordinal) && Guid.TryParseExact(name["download-".Length..], "N", out _);
+
+    private static bool IsRetentionFailure(Exception error) => error is
+        IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or NotSupportedException;
+
+    private sealed record CompletedUpdate(string Directory, UpdatePlan Plan, string? Backup, DateTime Completed);
+
+    internal static void PruneConfirmedBackups(string dataRoot, string target)
     {
-        // Only completed update receipts authorize cleanup. Keep this update's rollback.
-        string directory = Path.GetDirectoryName(Path.GetFullPath(target))!;
-        string receipts = Path.Combine(dataRoot, "updates");
-        if (!Directory.Exists(receipts)) return;
-        foreach (string folder in Directory.EnumerateDirectories(receipts))
+        string updates = Path.Combine(dataRoot, "updates");
+        string programDirectory = Path.GetDirectoryName(target)!;
+        if (!Directory.Exists(updates) || (File.GetAttributes(updates) & FileAttributes.ReparsePoint) != 0) return;
+        var finished = new List<CompletedUpdate>();
+        foreach (string folder in Directory.EnumerateDirectories(updates))
         {
-            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
+            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out _)) continue;
             try
             {
-                string resultPath = Path.Combine(folder, "update-result.json");
-                if (!File.Exists(resultPath)) continue;
-                using var json = JsonDocument.Parse(File.ReadAllText(resultPath));
+                if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
+                string receipt = Path.Combine(folder, "update-result.json");
+                if (!File.Exists(receipt)) continue;
+                string planPath = Path.Combine(folder, "update.json");
+                if ((File.GetAttributes(receipt) & FileAttributes.ReparsePoint) != 0 ||
+                    (File.GetAttributes(planPath) & FileAttributes.ReparsePoint) != 0) continue;
+                using var json = JsonDocument.Parse(File.ReadAllText(receipt));
                 var result = json.RootElement;
-                if (!result.TryGetProperty("success", out var ok) || !ok.GetBoolean() ||
-                    !result.TryGetProperty("target", out var savedTarget) || savedTarget.GetString() != target ||
-                    !result.TryGetProperty("previousHash", out var hash) ||
-                    !result.TryGetProperty("backup", out var path) || path.GetString() is not { Length: > 0 } backup)
+                var plan = JsonSerializer.Deserialize<UpdatePlan>(File.ReadAllText(planPath));
+                if (plan?.CandidateInventory is null || plan.HelperInventory is null || plan.MetadataInventory is null ||
+                    !result.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True ||
+                    !result.TryGetProperty("target", out var savedTarget) || savedTarget.GetString() is not { } receiptTarget ||
+                    !SamePath(receiptTarget, target) || !SamePath(plan.Target, target) || !SamePath(plan.DataRoot, dataRoot) ||
+                    !result.TryGetProperty("version", out var version) || version.GetString() != plan.Version ||
+                    !result.TryGetProperty("previousHash", out var hash) || hash.GetString() != plan.PreviousHash ||
+                    !SamePath(plan.Candidate, Path.Combine(folder, plan.Installer ? "package.exe" : "candidate.exe")))
                     continue;
-                backup = Path.GetFullPath(backup);
-                string name = Path.GetFileName(backup);
-                if (backup == retained || Path.GetDirectoryName(backup) != directory ||
-                    !name.StartsWith(".DesktopNook-previous-", StringComparison.Ordinal) || !name.EndsWith(".exe", StringComparison.Ordinal) ||
-                    !Guid.TryParseExact(name[22..^4], "N", out _) || !File.Exists(backup) ||
-                    (File.GetAttributes(backup) & FileAttributes.ReparsePoint) != 0 || Hash(backup) != hash.GetString())
-                    continue;
-                File.Delete(backup);
+
+                string? backup = null;
+                if (plan.PreviousInventory is not null && result.TryGetProperty("backup", out var file) && file.GetString() is { Length: > 0 } path)
+                {
+                    string name = Path.GetFileName(path);
+                    const string prefix = ".DesktopNook-previous-";
+                    if (SamePath(Path.GetDirectoryName(path)!, programDirectory) &&
+                        name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(".exe", StringComparison.Ordinal) &&
+                        Guid.TryParseExact(name[prefix.Length..^4], "N", out _) && File.Exists(path) &&
+                        VerifiedContent.Equal(plan.PreviousInventory, VerifiedContent.Snapshot(path)))
+                        backup = path;
+                }
+                finished.Add(new(folder, plan, backup, File.GetLastWriteTimeUtc(receipt)));
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
-            { /* A mapped or ambiguous rollback remains available. */ }
+            catch (Exception error) when (IsRetentionFailure(error)) { }
+        }
+
+        var kept = finished.OrderByDescending(entry => entry.Completed).ThenByDescending(entry => entry.Directory, StringComparer.Ordinal).ToArray();
+        var keepMetadata = kept.Where(entry => Directory.Exists(Path.Combine(entry.Directory, "metadata-backup"))).Take(2).ToHashSet();
+        foreach (var entry in kept.Where(HasValidRollback).Take(2)) keepMetadata.Add(entry);
+        foreach (var entry in kept)
+        {
+            var plan = entry.Plan;
+            TryRemoveCopy(plan.Candidate, plan.CandidateInventory);
+            TryRemoveCopy(Path.Combine(entry.Directory, "DesktopNook.Updater.exe"), plan.HelperInventory);
+            if (plan.DownloadFolder is { } download && IsDownloadFolder(download))
+                TryRemoveCopy(Path.Combine(updates, download, "candidate.exe"), plan.CandidateInventory);
+            if (keepMetadata.Contains(entry)) continue;
+            if (entry.Backup is not null && !TryRemoveCopy(entry.Backup, plan.PreviousInventory)) continue;
+            TryRemoveCopy(Path.Combine(entry.Directory, "metadata-backup"), plan.MetadataInventory);
+        }
+
+        static bool HasValidRollback(CompletedUpdate entry)
+        {
+            if (entry.Backup is null) return false;
+            try
+            {
+                string metadata = Path.Combine(entry.Directory, "metadata-backup");
+                return Directory.Exists(metadata) && VerifiedContent.Equal(entry.Plan.MetadataInventory!, VerifiedContent.Snapshot(metadata));
+            }
+            catch (Exception error) when (IsRetentionFailure(error)) { return false; }
+        }
+
+        static bool TryRemoveCopy(string path, IReadOnlyDictionary<string, string>? recorded)
+        {
+            if (SamePath(path, Environment.ProcessPath!) || recorded is null) return false;
+            try { VerifiedContent.RemoveVerifiedUpdateCopy(path, recorded); return true; }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (Exception error) when (IsRetentionFailure(error)) { return false; }
         }
     }
 
@@ -155,7 +235,12 @@ internal static class LocalUpdater
             File.WriteAllText(log,JsonSerializer.Serialize(new{success=confirmed,version=plan.Version,replaced,backup,processId=updated.Id,
                 target=plan.Target, previousHash=plan.PreviousHash,
                 reason=confirmed?"":"新版未确认就绪，旧程序备份保留"},Json));
-            if (confirmed) PruneConfirmedBackups(plan.DataRoot, plan.Target, backup);
+            if (confirmed)
+            {
+                // Cleanup is opportunistic. The successful update receipt stays authoritative.
+                try { PruneConfirmedBackups(plan.DataRoot, plan.Target); }
+                catch (Exception error) when (IsRetentionFailure(error)) { }
+            }
             return confirmed?0:2;
         }
         catch(Exception ex)

@@ -15,7 +15,7 @@ internal sealed class VerifiedSourceTree
     private readonly Dictionary<string, FileId> _identities = new(StringComparer.Ordinal);
     private readonly bool _directory;
 
-    internal VerifiedSourceTree(string root, IReadOnlyDictionary<string, string> snapshot)
+    internal VerifiedSourceTree(string root, IReadOnlyDictionary<string, string> snapshot, bool requireDirectPath = false)
     {
         _root = Path.GetFullPath(root);
         _directory = snapshot[""].StartsWith("directory:", StringComparison.Ordinal);
@@ -23,6 +23,8 @@ internal sealed class VerifiedSourceTree
         {
             Read(handle, _directory, out var id); _identities.Add("", id);
             _resolvedRoot = FinalPath(handle);
+            if (requireDirectPath && !_resolvedRoot.Equals(@"\\?\" + Path.TrimEndingDirectorySeparator(_root), StringComparison.OrdinalIgnoreCase))
+                throw Changed();
         }
         foreach (var entry in snapshot.Where(entry => entry.Key.Length != 0))
         {

@@ -55,6 +55,12 @@ public partial class App : Application
                 || arg is "--billiards-parent-probe" or "--billiards-perf-test" or "--verification-marker" or "--native-taskbar-shape-parent-probe" or "--native-taskbar-capsule-icon-probe");
 #if NOOK_UI_VERIFICATION
             if (interactiveVerification && !e.Args.Contains("--sandbox")) throw new IOException("界面自检必须使用沙箱。");
+            if (e.Args is ["--sandbox", string retentionRoot, "--update-retention-self-test"])
+            {
+                IsSandbox = true;
+                Shutdown(UpdateRetentionVerification.Run(Path.GetFullPath(retentionRoot)));
+                return;
+            }
             if (e.Args is ["--sandbox", string reviewRoot, "--review-fix-self-test"])
             {
                 IsSandbox = true;
@@ -224,7 +230,7 @@ public partial class App : Application
             int glassPanelMemory = Array.IndexOf(e.Args, "--glass-panel-memory-self-test");
             if (IsSandbox && glassPanelMemory >= 0 && glassPanelMemory + 2 < e.Args.Length)
                 Dispatcher.BeginInvoke(async () => await GlassMemoryVerification.RunPanel(window, root,
-                    e.Args[glassPanelMemory + 1], int.Parse(e.Args[glassPanelMemory + 2])), System.Windows.Threading.DispatcherPriority.Loaded);
+                    e.Args[glassPanelMemory + 1], int.Parse(e.Args[glassPanelMemory + 2]), !e.Args.Contains("--glass-motion-off")), System.Windows.Threading.DispatcherPriority.Loaded);
             var taskbarTest = Array.IndexOf(e.Args, "--taskbar-appearance-self-test");
             if (IsSandbox && taskbarTest >= 0)
             {

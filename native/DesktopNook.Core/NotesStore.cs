@@ -227,7 +227,7 @@ public sealed class NotesState
     public double LeftFraction { get; set; } = .61;
 
     // Copy mutable collections and records. Their string values can be shared.
-    internal NotesState Copy()
+    public NotesState Copy()
     {
         var copy = (NotesState)MemberwiseClone();
         copy.Projects = Projects.Select(project => project.Copy()).ToList();

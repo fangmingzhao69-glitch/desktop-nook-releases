@@ -9,14 +9,14 @@ namespace DesktopNook.App;
 
 internal static class GlassMemoryVerification
 {
-    internal static async Task RunPanel(MainWindow main, string root, string theme, int cycles)
+    internal static async Task RunPanel(MainWindow main, string root, string theme, int cycles, bool animate = true)
     {
         var samples = new List<object>(); string? failure = null; Window? board = null;
         try
         {
             if (!App.IsSandbox || theme is not ("glass" or "grape") || cycles is < 40 or > 200)
                 throw new ArgumentException("Invalid panel memory probe");
-            main.KeepOpenForVerification = true; UiMotion.Configure("on");
+            main.KeepOpenForVerification = true; UiMotion.Configure(animate ? "on" : "off");
             for (int i = 0; i < 58; i++)
             {
                 var path = Path.Combine(App.Store.DesktopRoots[0], "合成入口" + i + ".url");
@@ -76,7 +76,7 @@ internal static class GlassMemoryVerification
             Write();
         }
         void Write() => File.WriteAllText(Path.Combine(root, "glass-panel-memory-verification.json"),
-            JsonSerializer.Serialize(new { success = failure is null, theme, cycles, samples, failure }, new JsonSerializerOptions { WriteIndented = true }));
+            JsonSerializer.Serialize(new { success = failure is null, theme, cycles, animate, samples, failure }, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     internal static async Task RunCapture(string root, string mode, int cycles)

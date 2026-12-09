@@ -308,6 +308,16 @@ internal static class NotesVerification
             try{Check(!window.FlushNotes(false),"磁盘写入失败返回失败状态");Check(window.NotesDraft.Notes.Any(n=>n.Text.Contains("仍需保留")),"写入失败保留内存草稿");}
             finally{File.Delete(notes);Directory.Move(displaced,notes);}
             Check(window.FlushNotes(false)&&new NotesStore(App.Store.DataDirectory).State.Notes.Any(n=>n.Text.Contains("仍需保留")),"解除故障后重试成功提交草稿");
+            Body().SelectAll(); Body().Selection.Text = "已经排入后台的草稿";
+            window.SaveNotesInBackground();
+            Body().SelectAll(); Body().Selection.Text = "后台写入后的最新编辑";
+            for (int n = 0; n < 35; n++)
+            {
+                if (new NotesStore(App.Store.DataDirectory).State.Notes.Any(note => note.Text.Contains("后台写入后的最新编辑"))) break;
+                await Task.Delay(100);
+            }
+            Check(new NotesStore(App.Store.DataDirectory).State.Notes.Any(note => note.Text.Contains("后台写入后的最新编辑")),
+                "正在后台保存时的后续编辑会继续落盘");
             var stats=Find<TextBlock>(window.NotesHost).Single(t=>AutomationProperties.GetName(t)=="分类记录统计");
             Check(!stats.Text.Contains("\n") && stats.Text.Contains("待办总计") && stats.Text.IndexOf("待办总计", StringComparison.Ordinal) < stats.Text.IndexOf("待完成", StringComparison.Ordinal) && stats.Text.Contains("已完成"), "统计行依次显示记录、待办总计、待完成与已完成");
             window.Width=1080;window.Height=620;await Layout();Snapshot("notes-preview");

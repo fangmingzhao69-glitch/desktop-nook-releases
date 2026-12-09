@@ -141,16 +141,40 @@ public partial class MainWindow : Window
         AutomationProperties.SetItemStatus(PinButton, pinned ? "已钉住" : "未钉住");
         _shutter.InvalidateSnapshot();
     }
-    private void OnClosing(object? sender,CancelEventArgs e)
+    private bool _closePending;
+    private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if(_allowExit)return;e.Cancel=true;
-        if(!FlushNotes())return;
-        if(_dragging||_interactions>0)return;
-        if(App.Options.CloseEndsProcess){if(!StopBilliards()||!StopTaskbarAppearance())return;_allowExit=true;e.Cancel=false;Dispatcher.BeginInvoke(()=>Application.Current.Shutdown());}else BeginHidePanel();
+        if (_allowExit) return;
+        e.Cancel = true;
+        if (!_dragging && _interactions == 0)
+            _ = CloseWithNotesAsync(App.Options.CloseEndsProcess);
     }
-    private void OnCloseButton(object sender,RoutedEventArgs e)=>Close();
-    private void OnMinimizeButton(object sender,RoutedEventArgs e)=>BeginHidePanel();
-    public void Quit() { if(!FlushNotes()||!StopBilliards()||!StopTaskbarAppearance())return;_idleRelease.Stop();FinishPanelMotion();_shutter.ReleaseBuffer();UiMotion.CancelAll();_allowExit=true; Application.Current.Shutdown(); }
+
+    private async Task CloseWithNotesAsync(bool exit)
+    {
+        if (_closePending) return;
+        if (_notesComposing) { await WaitForNotesAsync(); return; }
+        _closePending = true;
+        NotesHost.IsEnabled = false;
+        try
+        {
+            if (!await WaitForNotesAsync()) return;
+            if (!exit) { BeginHidePanel(); return; }
+            if (!StopBilliards() || !StopTaskbarAppearance()) return;
+            _idleRelease.Stop();
+            FinishPanelMotion();
+            _shutter.ReleaseBuffer();
+            UiMotion.CancelAll();
+            _allowExit = true;
+            _ = Dispatcher.BeginInvoke(() => Application.Current.Shutdown());
+        }
+        catch (Exception error) { ShowFailure(error); }
+        finally { NotesHost.IsEnabled = true; _closePending = false; }
+    }
+
+    private void OnCloseButton(object sender, RoutedEventArgs e) => Close();
+    private void OnMinimizeButton(object sender, RoutedEventArgs e) => BeginHidePanel();
+    public void Quit() => _ = CloseWithNotesAsync(true);
     internal void QuitForMaintenance(){if(!_dragging&&_interactions==0)Quit();}
     private bool _storageMoving;
     internal bool TryBeginStorageMove(){if(_dragging||_interactions>0||_menus>0||_onlineBusy||!FlushNotes()||!StopBilliards()||!StopTaskbarAppearance())return false;_storageMoving=true;_interactions++;IsEnabled=false;return true;}
@@ -345,7 +369,7 @@ public partial class MainWindow : Window
             var picker=new Microsoft.Win32.OpenFileDialog{Title="选择折页新版本",Filter="折页程序或安装包 (*.exe)|*.exe",CheckFileExists=true};if(picker.ShowDialog(this)!=true)return;
             var source=picker.FileName;var target=Environment.ProcessPath!;var candidate=await Task.Run(()=>LocalUpdater.Inspect(source));
             if(UiDialogs.ShowUpdate(this,"当前版本："+CurrentVersionLabel+"\n更新到：v"+candidate.Version.ToString(3)+GameUpdateNotice+"\n\n程序会在原位置更新，保留分类、收纳内容和设置，完成后自动打开。","更新折页",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
-            if(!FlushNotes()||!StopBilliards())return;SetStatus("正在准备更新…");var staged=await StageUpdateWithNotesAsync(source,target);
+            if(!StopBilliards())return;SetStatus("正在准备更新…");var staged=await StageUpdateWithNotesAsync(source,target);
             var helper=new ProcessStartInfo(staged.Helper){UseShellExecute=false,CreateNoWindow=true};helper.ArgumentList.Add("--apply-update");helper.ArgumentList.Add(staged.Plan);Process.Start(helper);Quit();
         }
         catch(Exception ex){ShowFailure(ex);}

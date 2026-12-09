@@ -45,7 +45,8 @@ internal sealed class GlassMaterialSurface : IDisposable
     {
         if (!_enabled || !_owner.IsVisible || _owner.WindowState == WindowState.Minimized || _owner.ContentParked)
         { Stop(); return; }
-        if (!_timer.IsEnabled) { _unavailable = false; _failures = 0; _stillFrames = 0; _timer.Start(); }
+        if (_unavailable) return;
+        if (!_timer.IsEnabled) { _failures = 0; _stillFrames = 0; _timer.Start(); }
         CaptureFrame();
     }
 
@@ -55,7 +56,8 @@ internal sealed class GlassMaterialSurface : IDisposable
         if (_busy) { _resetPending = true; return; }
         _capture?.Suspend(); _unavailable = false; _failures = 0;
         _frame = null; _owner.SetGlassBackdrop(null, default);
-        if (_enabled) _timer.Interval = TimeSpan.FromMilliseconds(200);
+        _timer.Interval = TimeSpan.FromMilliseconds(200);
+        RefreshVisibility();
     }
 
     private void CaptureFrame()
@@ -66,7 +68,13 @@ internal sealed class GlassMaterialSurface : IDisposable
         {
             if (_unavailable) return;
             if (_capture is null) { _capture = new GlassBackdropCapture(); CaptureInstances++; }
-            if (!_capture.Supported) { _unavailable = true; Status = _capture.Status; _capture.Dispose(); _capture = null; return; }
+            if (!_capture.Supported)
+            {
+                PauseUnavailable();
+                _capture.Dispose();
+                _capture = null;
+                return;
+            }
             nint handle = new WindowInteropHelper(_owner).Handle;
             if (!GetWindowRect(handle, out var ownerRect)) return;
             var monitor = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
@@ -91,7 +99,7 @@ internal sealed class GlassMaterialSurface : IDisposable
             if (frame is null)
             {
                 if (Status != "capture suspended" && ++_failures >= 3)
-                { _unavailable = true; _capture.Suspend(); _frame = null; _owner.SetGlassBackdrop(null, default); }
+                    PauseUnavailable();
                 return;
             }
             _failures = 0;
@@ -118,6 +126,18 @@ internal sealed class GlassMaterialSurface : IDisposable
         }
     }
 
+#if NOOK_UI_VERIFICATION
+    internal void EnterFallbackForVerification() => PauseUnavailable();
+#endif
+    private void PauseUnavailable()
+    {
+        Status = _capture?.Status ?? "capture unavailable";
+        _unavailable = true;
+        _timer.Stop();
+        _capture?.Suspend();
+        _frame = null;
+        _owner.SetGlassBackdrop(null, default);
+    }
     private void GeometryChanged(object? sender, EventArgs args) { if (_enabled) _timer.Interval = TimeSpan.FromMilliseconds(200); }
     private void SizeChanged(object sender, SizeChangedEventArgs args) => GeometryChanged(sender, args);
     private void VisibilityChanged(object? sender, EventArgs args) => RefreshVisibility();
@@ -126,7 +146,7 @@ internal sealed class GlassMaterialSurface : IDisposable
     private void Stop()
     {
         if (_busy) { _timer.Stop(); _stopPending = true; return; }
-        _timer.Stop(); _frame = null;
+        _timer.Stop(); _frame = null; _unavailable = false;
         _owner.SetGlassBackdrop(null, default); Status = "stopped";
         _capture?.Suspend();
         if (_disposed) { _capture?.Dispose(); _capture = null; }

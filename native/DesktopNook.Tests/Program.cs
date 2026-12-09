@@ -624,6 +624,39 @@ Test("Failed archive never leaves a recovery tombstone and rename retries its ma
     Assert(store.State.Items.Single(i => i.Id == item.Id).Name == "committed name" &&
         File.ReadAllText(manifest).Contains("committed name"), "rename and deferred manifest agree");
 });
+Test("Malformed or locked metadata replay cannot block a valid index", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    var item = store.Collect(FileAt(desktop, "managed.url", "[InternetShortcut]"), "office");
+    string manifest = Path.Combine(data, "vault", item.Id, "entry.json");
+    string pending = Path.Combine(data, "manifest-sync-" + item.Id + ".json");
+    using (var held = File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        store.RenameItem(item.Id, "latest");
+        var reopened = new NookStore(data, [desktop], bin);
+        Assert(reopened.State.Items.Single().Name == "latest", "healthy index opens while clear-up is locked");
+        Assert(File.Exists(pending) && reopened.RecoveryMessages.Count > 0, "deferred intent preserved");
+    }
+    store = new NookStore(data, [desktop], bin);
+    Assert(!File.Exists(pending) && File.ReadAllText(manifest).Contains("latest"), "retry completes cleanly");
+    File.WriteAllText(pending, "{");
+    store = new NookStore(data, [desktop], bin);
+    Assert(store.State.Items.Single().Name == "latest" && !File.Exists(pending), "corrupt record isolated");
+    Assert(File.ReadAllText(Directory.GetFiles(data, "*.review-*").Single()) == "{", "exact invalid bytes kept");
+});
+foreach (string point in new[] { "metadata-journal", "metadata-index", "metadata-manifest" })
+Test("Archive replay chooses the verified index at " + point, root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin, name => { if (name == point) throw new InvalidOperationException("simulated stop"); });
+    var item = store.Collect(FileAt(desktop, "archive.url", "[InternetShortcut]"), "office");
+    try { store.ArchiveItem(item.Id); throw new Exception("checkpoint not hit"); }
+    catch (InvalidOperationException error) when (error.Message == "simulated stop") { }
+    var reopened = new NookStore(data, [desktop], bin);
+    Assert(reopened.State.Items.Any(i => i.Id == item.Id) == (point == "metadata-journal"), "only committed operations are replayed");
+    Assert(Directory.GetFiles(data, "manifest-sync-*.json").Length == 0 && File.Exists(reopened.ManagedPath(item)), "idempotent replay preserves payload");
+});
 var failed = results.Count(r => JsonSerializer.Serialize(r).Contains("\"passed\":false"));
 var output = args.FirstOrDefault() ?? Path.Combine(runRoot,"results.json");Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
 File.WriteAllText(output,JsonSerializer.Serialize(new{passed=results.Count-failed,failed,runRoot,checks=results},new JsonSerializerOptions{WriteIndented=true}));

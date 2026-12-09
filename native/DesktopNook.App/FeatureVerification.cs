@@ -204,6 +204,16 @@ internal static class FeatureVerification
             var selectedColor = TaskbarColorPicker.Choose(main, "#152D42");
             if (colorFailure is not null) throw colorFailure;
             Check(selectedColor == "#B9ADA1", "点击标准色后确认返回准确颜色值");
+            var activeEditor = Find<NoteTextEditor>(main.NotesHost).Single();
+            activeEditor.SelectAll(); activeEditor.Selection.Text = "后台任务的第一份草稿";
+            main.SaveNotesInBackground();
+            activeEditor.SelectAll(); activeEditor.Selection.Text = "后台任务执行后的最终草稿";
+            for (int n = 0; n < 35 && !SavedNewest(); n++) await Task.Delay(100);
+            Check(SavedNewest(), "后台保存期间发生的编辑继续写入且版本不倒退");
+
+            bool SavedNewest() => new NotesStore(App.Store.DataDirectory).State.Notes.Any(record =>
+                record.Text.Contains("后台任务执行后的最终草稿", StringComparison.Ordinal));
+
         }
         catch (Exception error) { failure = error.ToString(); }
         finally

@@ -177,10 +177,18 @@ public sealed class NookStore
     private void CommitMetadata(NookState next, NookItem item, bool restored)
     {
         string pending = Path.Combine(DataDirectory, "manifest-sync-" + item.Id + ".json");
-        if (File.Exists(pending)) throw new IOException("恢复清单仍待同步，请重新打开程序后重试。");
+        if (File.Exists(pending) && !ReplayManifest(pending, primaryTrusted: true))
+            throw new IOException("该条目的恢复清单仍待同步。释放占用后再试。");
         WriteAtomic(pending, new Manifest { Item = item, Restored = restored });
+        _checkpoint?.Invoke("metadata-journal");
         Save(next);
-        try { SaveManifest(item, restored); File.Delete(pending); }
+        _checkpoint?.Invoke("metadata-index");
+        try
+        {
+            SaveManifest(item, restored);
+            _checkpoint?.Invoke("metadata-manifest");
+            File.Delete(pending);
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             RecoveryMessages.Add("操作已保存，重开程序后将同步恢复清单。");
@@ -194,12 +202,76 @@ public sealed class NookStore
         WriteAtomic(JournalPath, migration); _checkpoint?.Invoke("journal");
     }
     private void End() { File.Delete(JournalPath); }
+    private bool ReplayManifest(string path, bool primaryTrusted)
+    {
+        if (File.Exists(path + ".needs-review")) return PreserveManifestForReview(path);
+        Manifest pending;
+        try
+        {
+            const string prefix = "manifest-sync-";
+            string name = Path.GetFileNameWithoutExtension(path);
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return PreserveManifestForReview(path);
+            pending = Read<Manifest>(path);
+            if (pending.Item is null || !name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !string.Equals(name[prefix.Length..], pending.Item.Id, StringComparison.Ordinal))
+                throw new IOException("待同步记录与条目标识不符。");
+            ValidateItem(pending.Item);
+        }
+        catch (Exception error) when (error is JsonException or IOException and not FileNotFoundException or ArgumentException)
+        {
+            // A sharing violation can clear; a malformed record is not replayable.
+            if (error is IOException && (error.HResult & 0xffff) is 5 or 32 or 33)
+                return DeferManifest();
+            return PreserveManifestForReview(path);
+        }
+        catch (UnauthorizedAccessException) { return DeferManifest(); }
+        catch (FileNotFoundException) { return true; }
+
+        var item = State.Items.SingleOrDefault(i => i.Id == pending.Item.Id);
+        if (!primaryTrusted || (item is null && !pending.Restored))
+            return PreserveManifestForReview(path);
+        try
+        {
+            // An active item always wins, even if the deferred intent was an archive.
+            SaveManifest(item ?? pending.Item, item is null);
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return DeferManifest();
+        }
+    }
+
+    private bool DeferManifest()
+    {
+        const string message = "部分恢复清单暂不可写，收纳目录已打开；解除占用后可重试。";
+        if (!RecoveryMessages.Contains(message)) RecoveryMessages.Add(message);
+        return false;
+    }
+
+    private bool PreserveManifestForReview(string path)
+    {
+        // Keep the bytes beside the index with a suffix outside the replay search.
+        try { File.Move(path, path + ".review-" + Guid.NewGuid().ToString("N")); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // When only the journal is locked, persist the decision separately before
+            // a rebuilt index can be mistaken for the original authoritative index.
+            try { WriteAtomic(path + ".needs-review", true); }
+            catch (Exception markerError) when (markerError is IOException or UnauthorizedAccessException) { }
+            return DeferManifest();
+        }
+        const string message = "部分待同步记录需要核对，原记录和托管文件已保留。";
+        if (!RecoveryMessages.Contains(message)) RecoveryMessages.Add(message);
+        return false;
+    }
     private void Load()
     {
-        bool reconcile = false;
+        bool reconcile = false, primaryTrusted = false;
         if (File.Exists(StatePath) || File.Exists(StatePath + ".bak"))
         {
-            try { var loaded = Read<NookState>(StatePath); Validate(loaded); State = loaded; }
+            try { var loaded = Read<NookState>(StatePath); Validate(loaded); State = loaded; primaryTrusted = true; }
             catch
             {
                 // Preserve the invalid file before recovering; never quietly replace it.
@@ -211,15 +283,13 @@ public sealed class NookStore
             }
         }
         else if (ManifestFiles().Any()) reconcile = true;
-        foreach (var pendingManifest in Directory.EnumerateFiles(DataDirectory, "manifest-sync*.json"))
+        var unresolved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pendingPath in Directory.EnumerateFiles(DataDirectory, "manifest-sync-*.json"))
         {
-            var pending = Read<Manifest>(pendingManifest);
-            ValidateItem(pending.Item);
-            var authoritative = State.Items.SingleOrDefault(i => i.Id == pending.Item.Id);
-            SaveManifest(authoritative ?? pending.Item, authoritative is null);
-            File.Delete(pendingManifest);
+            if (!ReplayManifest(pendingPath, primaryTrusted))
+                unresolved.Add(Path.GetFileNameWithoutExtension(pendingPath)["manifest-sync-".Length..]);
         }
-        if (reconcile) ReconcileManifests();
+        if (reconcile) ReconcileManifests(unresolved);
         if(UncategorizedRemoved()&&State.Categories.Any(c=>c.Id=="uncategorized")&&State.Categories.Count>1)
         {
             string destination=State.Categories.First(c=>c.Id!="uncategorized").Id;
@@ -234,10 +304,11 @@ public sealed class NookStore
         RememberCategoryDeletion();
         _recoveringIndex = false;
     }
-    private void ReconcileManifests()
+    private void ReconcileManifests(HashSet<string> unresolved)
     {
         foreach (var path in ManifestFiles())
         {
+            if (unresolved.Contains(Path.GetFileName(Path.GetDirectoryName(path))!)) continue;
             Manifest manifest;
             try { manifest = Read<Manifest>(path); if (manifest.Item is null) throw new IOException("恢复项为空。"); ValidateItem(manifest.Item); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)

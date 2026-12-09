@@ -75,6 +75,28 @@ public static class VerifiedContent
         CopyEntry(source,destination);
         if(!Equal(before,Snapshot(source))||!Equal(before,Snapshot(destination)))throw new IOException("迁移前后内容或附加流不一致，原位置已保留。");
     }
+    public static void RemoveVerifiedUpdateCopy(string path, IReadOnlyDictionary<string, string> recorded)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        path = Path.GetFullPath(path);
+        for (string? parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent))
+            _ = Attributes(parent);
+        var current = Snapshot(path);
+        // A retry may see a subset after a prior interruption. New or changed entries stop cleanup.
+        if (current.Any(entry => !recorded.TryGetValue(entry.Key, out string? digest) || digest != entry.Value))
+            throw new IOException("更新副本与记录不一致，已保留。");
+        var identities = new VerifiedSourceTree(path, current, requireDirectPath: true);
+        foreach (var pair in current.OrderByDescending(p => p.Key.Length))
+        {
+            bool directory = pair.Value.StartsWith("directory:", StringComparison.Ordinal);
+            string entry = pair.Key.Length == 0 ? path : Path.Combine(path, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+            using var guard = identities.OpenForDeletion(pair.Key, directory);
+            if ((directory ? DigestDirectory(entry) : DigestFile(entry)) != pair.Value)
+                throw new IOException("更新副本已改变，已停止清理。");
+            guard.Delete();
+        }
+    }
+
     public static void MoveAcrossVolumes(string source,string destination,Action<string>? checkpoint=null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("当前平台不提供安全的跨卷源清理，不执行删除。");

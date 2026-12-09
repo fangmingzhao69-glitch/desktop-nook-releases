@@ -1,0 +1,12 @@
+{
+  "success": false,
+  "passed": 5,
+  "checks": [
+    "\u627E\u5230\u73B0\u6709 Windows \u4EFB\u52A1\u680F",
+    "\u5206\u7EC4\u53EA\u5339\u914D\u4E09\u4E2A\u9694\u79BB\u6D4B\u8BD5\u7A97\u53E3",
+    "Windows \u5C06\u6D4B\u8BD5\u7A97\u53E3\u5F52\u4E3A\u540C\u4E00\u4EFB\u52A1\u680F\u5206\u7EC4",
+    "\u80F6\u56CA\u5B8C\u6210\u4F38\u7F29\u540E\u91CD\u65B0\u786E\u8BA4\u5206\u7EC4\u4F4D\u7F6E",
+    "\u76EE\u6807\u7A97\u53E3\u5DF2\u6700\u5C0F\u5316"
+  ],
+  "failure": "System.InvalidOperationException: \u65E0\u6CD5\u5B9A\u4F4D\u6D4B\u8BD5\u9F20\u6807\u3002\r\n   at DesktopNook.App.GroupPreviewVerification.\u003CRun\u003Eg__Click|3_1(Point point, Boolean right) in E:\\cxgj\\AIgonzhuoqu\\XMWJ\\\u6298\u9875\u684C\u9762\\native\\DesktopNook.App\\GroupPreviewVerification.cs:line 140\r\n   at DesktopNook.App.GroupPreviewVerification.Run(String root) in E:\\cxgj\\AIgonzhuoqu\\XMWJ\\\u6298\u9875\u684C\u9762\\native\\DesktopNook.App\\GroupPreviewVerification.cs:line 111"
+}
