@@ -11,26 +11,44 @@ internal sealed class StartupOptions(string runKey = @"Software\Microsoft\Window
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? VisualStyle {get;set;}
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public bool? PanelPinned {get;set;}
     }
-    private Preferences? ReadPreferences()
+    private static Preferences? TryReadPreferences(string path)
     {
-        if(preferencesPath is null)return null;
-        foreach(var path in new[]{preferencesPath,preferencesPath+".bak"})
-            if(File.Exists(path))try{return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));}catch(JsonException){}
-        return null;
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path)) : null; }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
+
+    private Preferences? ReadPreferences() => preferencesPath is null ? null :
+        TryReadPreferences(preferencesPath) ?? TryReadPreferences(preferencesPath + ".bak");
+
     private void SavePreferences(Preferences value)
     {
-        if(preferencesPath is null)return;
+        if (preferencesPath is null) return;
         Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath)!);
-        string temp=preferencesPath+".tmp-"+Guid.NewGuid().ToString("N");
+        string temp = preferencesPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        string backup = temp + ".bak";
         try
         {
-            if(File.Exists(preferencesPath))File.Copy(preferencesPath,temp);
-            using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)){JsonSerializer.Serialize(stream,value);stream.Flush(true);}
-            if(File.Exists(preferencesPath))File.Copy(preferencesPath,preferencesPath+".bak",true);
-            File.Move(temp,preferencesPath,true);
+            bool hasPrimary = File.Exists(preferencesPath);
+            bool primaryValid = hasPrimary && TryReadPreferences(preferencesPath) is not null;
+            if (hasPrimary) File.Copy(preferencesPath, temp);
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                JsonSerializer.Serialize(stream, value);
+                stream.Flush(true);
+            }
+            if (primaryValid)
+            {
+                File.Copy(preferencesPath, backup);
+                if (TryReadPreferences(backup) is not null) File.Move(backup, preferencesPath + ".bak", true);
+            }
+            else if (hasPrimary) File.Copy(preferencesPath, preferencesPath + ".damaged-" + Guid.NewGuid().ToString("N"));
+            File.Move(temp, preferencesPath, true);
         }
-        finally{if(File.Exists(temp))File.Delete(temp);}
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+            if (File.Exists(backup)) File.Delete(backup);
+        }
     }
     private string? SavedCollectView {get{var saved=ReadPreferences()?.CollectView;if(saved is "icons" or "details")return saved;if(fileOnly&&ReadPreferences() is not null)return null;using var key=Registry.CurrentUser.OpenSubKey(settingsKey);return key?.GetValue("CollectView") as string;}}
     private string? SavedMotionMode {get{var saved=ReadPreferences()?.MotionMode;if(saved is "system" or "on" or "off")return saved;if(fileOnly&&ReadPreferences() is not null)return null;using var key=Registry.CurrentUser.OpenSubKey(settingsKey);return key?.GetValue("MotionMode") as string;}}

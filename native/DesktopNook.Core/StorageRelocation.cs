@@ -28,10 +28,23 @@ public static class StorageRelocation
         if(source.Equals(target,StringComparison.OrdinalIgnoreCase)||target.StartsWith(source+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException("新数据目录不能位于旧数据目录内部。");
         if(Directory.Exists(target)||File.Exists(target))throw new IOException("新数据目录已存在，未覆盖已有内容。");
         if(File.Exists(Path.Combine(source,"migration.json")))throw new IOException("旧目录有未完成的收纳操作，请先用原版本正常打开并完成恢复，再迁移。");
-        var before=VerifiedContent.Snapshot(source);
-        var stage=target+".migrating-"+Guid.NewGuid().ToString("N");
-        VerifiedContent.Copy(source,stage,StorageSecurity.Protect);checkpoint?.Invoke("storage-copied");
-        var staged=new NookStore(stage,desktops,recycle);
+        var before = VerifiedContent.Snapshot(source);
+        string parent = Path.GetDirectoryName(target)!;
+        string prefix = Path.GetFileName(target) + ".migrating-";
+        var candidates = Directory.Exists(parent)
+            ? Directory.EnumerateDirectories(parent, prefix + "*")
+                .Where(path => Guid.TryParseExact(Path.GetFileName(path)[prefix.Length..], "N", out _)).ToArray()
+            : [];
+        // A copy interrupted before rewriting can be resumed byte for byte. A
+        // partially rewritten copy needs inspection rather than a second full copy.
+        if (candidates.Length > 1 || (candidates.Length == 1 &&
+            !VerifiedContent.Equal(before, VerifiedContent.Snapshot(candidates[0]))))
+            throw new IOException("已存在待核对的迁移副本，保留原数据和副本：" + string.Join("，", candidates));
+
+        string stage = candidates.Length == 1 ? candidates[0] : target + ".migrating-" + Guid.NewGuid().ToString("N");
+        if (candidates.Length == 0) VerifiedContent.Copy(source, stage, StorageSecurity.Protect);
+        checkpoint?.Invoke("storage-copied");
+        var staged = new NookStore(stage, desktops, recycle);
         var receipt=new StorageReceipt{SourceRoot=source,SourceFingerprint=Fingerprint(staged.State)};
         var external=new Dictionary<string,SortedDictionary<string,string>>(StringComparer.OrdinalIgnoreCase);
         void Rewrite(NookItem item,bool active)
@@ -58,15 +71,39 @@ public static class StorageRelocation
         var backup=Path.Combine(stage,"state.json.bak");
         if(File.Exists(backup))
         {
-            try{var state=JsonSerializer.Deserialize<NookState>(File.ReadAllText(backup))!;foreach(var item in state.Items)Rewrite(item,false);WriteJson(backup,state);}
+            try
+            {
+                var state = JsonSerializer.Deserialize<NookState>(File.ReadAllText(backup));
+                if (state?.Items is not null && state.Items.All(item => item is not null))
+                {
+                    foreach (var item in state.Items) Rewrite(item, false);
+                    WriteJson(backup, state);
+                }
+            }
             catch(JsonException){/* Retain a damaged historical backup unchanged. */}
         }
         foreach(var directory in Directory.EnumerateDirectories(Path.Combine(stage,"vault")))
         {
             if(!Guid.TryParseExact(Path.GetFileName(directory),"N",out _))continue;
             var path=Path.Combine(directory,"entry.json");if(!File.Exists(path))continue;
-            var manifest=JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path))??throw new IOException("恢复清单为空。");
-            if(manifest.Item.Id!=Path.GetFileName(directory))throw new IOException("恢复清单与目录标识不一致。");
+            Manifest manifest;
+            string id = Path.GetFileName(directory);
+            try
+            {
+                manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path)) ??
+                    throw new IOException("恢复清单为空。");
+                if (manifest.Item is null || manifest.Item.Id != id)
+                    throw new IOException("恢复清单与目录标识不一致。");
+            }
+            catch (Exception error) when (error is IOException or JsonException)
+            {
+                var item = staged.State.Items.SingleOrDefault(i => i.Id == id);
+                if (item is null || item.Kind != "recycle-bin" &&
+                    !File.Exists(staged.ManagedPath(item)) && !Directory.Exists(staged.ManagedPath(item)))
+                    throw new IOException("无法从有效索引核实损坏的恢复清单：" + id, error);
+                File.Copy(path, path + ".damaged-" + Guid.NewGuid().ToString("N"));
+                manifest = new Manifest { Item = item, Restored = false };
+            }
             Rewrite(manifest.Item,false);WriteJson(path,manifest);
         }
         var verified=new NookStore(stage,desktops,recycle,storeAllPayloads:true);

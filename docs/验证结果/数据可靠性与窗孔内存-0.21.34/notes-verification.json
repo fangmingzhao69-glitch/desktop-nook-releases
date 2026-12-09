@@ -1,0 +1,7 @@
+{
+  "passed": 1,
+  "failure": "System.Exception: \u6A21\u62DF\u70B9\u51FB\u524D\uFF0C\u9F20\u6807\u672A\u547D\u4E2D\u6C99\u7BB1\u4E2D\u7684\u76EE\u6807\u63A7\u4EF6\u3002\r\n   at DesktopNook.App.NotesSplitVerification.MoveMouse(MainWindow window, FrameworkElement source, FrameworkElement target, Double horizontalStart, Nullable\u00601 dropPoint, Boolean cancel, Int32 holdMilliseconds, Action verifyCapture) in E:\\cxgj\\AIgonzhuoqu\\XMWJ\\\u6298\u9875\u684C\u9762\\native\\DesktopNook.App\\NotesSplitVerification.cs:line 45\r\n   at DesktopNook.App.NotesVerification.Run(MainWindow window, String root) in E:\\cxgj\\AIgonzhuoqu\\XMWJ\\\u6298\u9875\u684C\u9762\\native\\DesktopNook.App\\NotesVerification.cs:line 69",
+  "checks": [
+    "\u9996\u6B21\u542F\u52A8\u4E0D\u521B\u5EFA\u6F14\u793A\u9879\u76EE"
+  ]
+}

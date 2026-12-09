@@ -12,6 +12,7 @@ internal sealed class ShutterMotion(Border surface, Grid overlay, Func<PanelEffe
 {
     internal const int StripCount=5;
     internal const int DurationMs=500;
+    internal const int SnapshotBudget = 1024 * 1024;
     private sealed class StripView : Border
     {
         internal readonly ScaleTransform Scale=new(1,1);
@@ -56,6 +57,7 @@ internal sealed class ShutterMotion(Border surface, Grid overlay, Func<PanelEffe
         if (_effectFrame is { } frame)
         {
             frame.BeginAnimation(PanelEffectFrame.ProgressProperty, null);
+            frame.RestoreLiveSurface();
             overlay.Children.Remove(frame);
             _effectFrame = null;
         }
@@ -77,11 +79,20 @@ internal sealed class ShutterMotion(Border surface, Grid overlay, Func<PanelEffe
         if(_canvas is not null&&(_canvas.Width!=width||_canvas.Height!=height))_dirty=true;
         try
         {
+            // The aperture is one crop and transform of the live surface, so it
+            // does not need an offscreen render of the complete window.
+            if (Style == PanelEffect.Aperture)
+            {
+                PlayEffect(null, new Size(width, height), opening, revision, continuation, oldProgress, completed);
+                return;
+            }
             if(image is null)
             {
                 var dpi=VisualTreeHelper.GetDpi(surface);double scale=dpi.DpiScaleX;
                 if(Window.GetWindow(surface) is Window window){var bounds=surface.TransformToAncestor(window).TransformBounds(new Rect(surface.RenderSize));scale*=bounds.Width/width;}
-                double budget=8L*1024*1024;scale=Math.Min(scale,Math.Sqrt(budget/(width*height*4)));
+                // Only the transient animation is rasterized at reduced resolution.
+                // The actual panel and its foreground remain at native scale.
+                scale = Math.Min(scale, Math.Sqrt(SnapshotBudget / (width * height * 4)));
                 int pixelsX=Math.Max(1,(int)Math.Floor(width*scale)),pixelsY=Math.Max(1,(int)Math.Floor(height*scale));
                 if(_buffer is null||_buffer.PixelWidth!=pixelsX||_buffer.PixelHeight!=pixelsY||Math.Abs(_buffer.DpiX-96*scale)>.01)
                 {_buffer=new RenderTargetBitmap(pixelsX,pixelsY,96*scale,96*scale,PixelFormats.Pbgra32);_bufferAllocations++;_dirty=true;}
@@ -136,12 +147,12 @@ internal sealed class ShutterMotion(Border surface, Grid overlay, Func<PanelEffe
         }
     }
 
-    private void PlayEffect(RenderTargetBitmap image, Size size, bool opening, int revision,
+    private void PlayEffect(RenderTargetBitmap? image, Size size, bool opening, int revision,
         PanelEffectFrame.Pose[]? continuation, double oldProgress, Action? completed)
     {
         var (sections, icons) = getRegions(Style);
         var frame = new PanelEffectFrame(image, size, surface.Background, surface.CornerRadius.TopLeft,
-            Style, opening, sections, icons, continuation);
+            Style, opening, sections, icons, continuation, image is null ? surface : null);
         var choice = PanelEffectFrame.Choices.Single(item => item.Effect == Style);
         int milliseconds = opening ? choice.OpenMs : choice.CloseMs;
         if (continuation is not null) milliseconds = Math.Max(145, (int)(milliseconds * oldProgress));
@@ -150,7 +161,8 @@ internal sealed class ShutterMotion(Border surface, Grid overlay, Func<PanelEffe
         LastStartOrder = [];
         overlay.Children.Add(frame);
         overlay.Visibility = Visibility.Visible;
-        surface.Opacity = 0;
+        if (frame.UsesLiveSurface) frame.BeginLiveSurface();
+        else surface.Opacity = 0;
         var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds));
         animation.Completed += (_, _) =>
         {

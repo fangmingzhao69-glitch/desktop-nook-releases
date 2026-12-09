@@ -21,7 +21,7 @@ internal sealed class TaskbarAppearanceSession(TaskbarAppearanceStore store, ITa
     internal string? Restriction => backend.Restriction;
     internal bool NeedsDownload => backend.NeedsDownload;
     internal bool Running => backend.Running;
-    internal string? ConnectionNotice => backend.ConnectionNotice;
+    internal string? ConnectionNotice => backend.ConnectionNotice ?? store.RecoveryMessage;
 
     internal Task StartSavedAsync() => backend.ApplyAsync(Saved, allowDownload: false);
 

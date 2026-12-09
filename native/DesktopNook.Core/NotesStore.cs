@@ -246,18 +246,42 @@ public sealed class NotesStore
     public NotesState State { get; private set; } = new();
     public string? RecoveryMessage { get; private set; }
     private bool _blocked;
+    private string? _openPrimaryHash;
+
+    private static string? PrimaryHash(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
     public NotesStore(string dataRoot)
     {
         DirectoryPath = Path.Combine(dataRoot, "Notes");
         if (!File.Exists(FilePath) && !File.Exists(FilePath + ".bak")) return;
-        try { State = Read(FilePath); }
+        try
+        {
+            _openPrimaryHash = PrimaryHash(FilePath);
+            State = Read(FilePath);
+            if (PrimaryHash(FilePath) != _openPrimaryHash)
+            {
+                _blocked = true;
+                RecoveryMessage = "便签正在被其他写入者修改，请重新加载后编辑。";
+            }
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             try
             {
+                string? damaged = PrimaryHash(FilePath);
+                if (damaged != _openPrimaryHash) throw new IOException("便签在读取期间已改变。");
                 State = Read(FilePath + ".bak");
                 // Preserve broken bytes before allowing another commit, keeping the valid backup intact.
                 if (File.Exists(FilePath)) File.Copy(FilePath, FilePath + ".damaged-" + Guid.NewGuid().ToString("N"));
+                _openPrimaryHash = damaged;
                 RecoveryMessage = "便签主文件异常，已读取有效备份；损坏原文件已保留。";
             }
             catch (Exception recovery) when (recovery is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -332,9 +356,13 @@ public sealed class NotesStore
         Validate(draft);
         if (draft.Format != 2) throw new IOException("请先迁移旧版便签格式。");
         if (draft.Revision != State.Revision) throw new IOException("便签版本已变化，请保留草稿后重试。");
+        Directory.CreateDirectory(DirectoryPath);
+        using var writer = new FileStream(Path.Combine(DirectoryPath, "notes.write.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (PrimaryHash(FilePath) != _openPrimaryHash)
+            throw new IOException("磁盘上的便签已由其他写入者修改。当前草稿已保留，请核对两份内容。");
         var next = draft.Copy();
         next.Revision++;
-        Directory.CreateDirectory(DirectoryPath);
         var temp = FilePath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
@@ -349,7 +377,9 @@ public sealed class NotesStore
                 File.Move(backup, FilePath + ".bak", true);
             }
             finally { if (File.Exists(backup)) File.Delete(backup); }
+            string nextHash = PrimaryHash(temp) ?? throw new IOException("便签临时文件无法核验。");
             File.Move(temp, FilePath, true);
+            _openPrimaryHash = nextHash;
             State = next; draft.Revision = next.Revision;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

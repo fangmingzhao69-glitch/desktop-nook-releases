@@ -18,6 +18,25 @@ public static class NotesMarkdown
             highlights = highlights?.Select(r => r with { Start = Offset(r.Start), Length = Offset(r.Start + r.Length) - Offset(r.Start) })
                 .Where(r => r.Length > 0).ToArray();
         }
+        bool SplitsCharacter(int at) => at > 0 && at < text.Length &&
+            char.IsHighSurrogate(text[at - 1]) && char.IsLowSurrogate(text[at]);
+        int Begin(int at) => SplitsCharacter(at) ? at - 1 : at;
+        int End(int at) => SplitsCharacter(at) ? at + 1 : at;
+        if (strikes is { Length: > 0 })
+        {
+            var merged = new List<NoteStrikeRange>(strikes.Length);
+            foreach (var span in strikes)
+            {
+                int begin = Begin(span.Start), end = End(span.Start + span.Length);
+                if (merged.Count > 0 && begin <= merged[^1].Start + merged[^1].Length)
+                    merged[^1] = new(merged[^1].Start, Math.Max(end, merged[^1].Start + merged[^1].Length) - merged[^1].Start);
+                else merged.Add(new(begin, end - begin));
+            }
+            strikes = merged.ToArray();
+        }
+        bolds = bolds?.Select(span => new NoteBoldRange(Begin(span.Start), End(span.Start + span.Length) - Begin(span.Start))).ToArray();
+        highlights = highlights?.Select(span => new NoteHighlightRange(Begin(span.Start),
+            End(span.Start + span.Length) - Begin(span.Start), span.Color)).ToArray();
         if (highlights is not { Length: > 0 } && bolds is not { Length: > 0 }) return WithStrikes(text, strikes);
         var boundaries = new SortedSet<int> { 0, text.Length };
         foreach (var range in highlights ?? []) { boundaries.Add(range.Start); boundaries.Add(range.Start + range.Length); }

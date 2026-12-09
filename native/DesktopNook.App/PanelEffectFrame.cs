@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -31,7 +32,13 @@ internal sealed class PanelEffectFrame : FrameworkElement
         double InsetX = 0, double InsetTop = 0, double InsetBottom = 0);
     private sealed record Part(Rect Bounds, Geometry Mask, Point Pivot, Pose From, Pose To, double Delay, double End);
     private static readonly Pose Rest = new(0, 0, 1, 1);
-    private readonly RenderTargetBitmap _image;
+    private readonly RenderTargetBitmap? _image;
+    private readonly Border? _live;
+    private readonly Geometry? _savedClip;
+    private readonly Transform? _savedTransform;
+    private readonly RectangleGeometry _liveClip = new();
+    private readonly MatrixTransform _liveTransform = new();
+    internal bool UsesLiveSurface => _live is not null;
     private readonly Brush _background;
     private readonly Rect _area;
     private readonly Geometry _outline;
@@ -50,10 +57,13 @@ internal sealed class PanelEffectFrame : FrameworkElement
         set => SetValue(ProgressProperty, value);
     }
 
-    internal PanelEffectFrame(RenderTargetBitmap image, Size size, Brush background, double radius, PanelEffect effect,
-        bool opening, Rect[] sections, Rect[] icons, Pose[]? from)
+    internal PanelEffectFrame(RenderTargetBitmap? image, Size size, Brush background, double radius, PanelEffect effect,
+        bool opening, Rect[] sections, Rect[] icons, Pose[]? from, Border? live = null)
     {
         _image = image;
+        _live = live;
+        _savedClip = live?.Clip;
+        _savedTransform = live?.RenderTransform;
         _background = background;
         _area = new Rect(new Point(), size);
         _outline = Freeze(new RectangleGeometry(_area, radius, radius));
@@ -152,6 +162,12 @@ internal sealed class PanelEffectFrame : FrameworkElement
         }
     }
 
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == ProgressProperty) UpdateLiveSurface();
+    }
+
     internal Pose[] CapturePoses() => _parts.Select(ValueAt).ToArray();
 
     private Pose ValueAt(Part part)
@@ -167,8 +183,39 @@ internal sealed class PanelEffectFrame : FrameworkElement
             Mix(part.From.InsetBottom, part.To.InsetBottom));
     }
 
+    internal void BeginLiveSurface()
+    {
+        if (_live is null) return;
+        _live.Clip = _liveClip;
+        _live.RenderTransform = _liveTransform;
+        UpdateLiveSurface();
+    }
+
+    internal void RestoreLiveSurface()
+    {
+        if (_live is null) return;
+        _live.Clip = _savedClip;
+        _live.RenderTransform = _savedTransform ?? Transform.Identity;
+    }
+
+    private void UpdateLiveSurface()
+    {
+        if (_live is null || _parts.Count == 0) return;
+        var part = _parts[0];
+        var pose = ValueAt(part);
+        // Collapse the aperture instead of fading the entire visual tree into
+        // another composition surface. Background alpha stays on the material.
+        double available = Math.Max(0, _area.Height * (1 - pose.InsetTop - pose.InsetBottom));
+        double height = available * pose.Opacity;
+        _liveClip.Rect = new Rect(0, _area.Height * pose.InsetTop + (available - height) / 2, _area.Width, height);
+        _liveTransform.Matrix = new Matrix(pose.Scale, 0, 0, pose.Scale,
+            pose.X + part.Pivot.X * (1 - pose.Scale), pose.Y + part.Pivot.Y * (1 - pose.Scale));
+        _live.Opacity = 1;
+    }
+
     protected override void OnRender(DrawingContext drawing)
     {
+        if (_image is null) return;
         for (int i = 0; i < _parts.Count; i++)
         {
             var part = _parts[i];

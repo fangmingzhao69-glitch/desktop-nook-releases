@@ -104,17 +104,46 @@ public sealed class TaskbarAppearanceStore(string dataRoot)
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public string DirectoryPath { get; } = Path.Combine(dataRoot, "TaskbarAppearance");
     public string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
+    public string? RecoveryMessage { get; private set; }
 
-    public TaskbarAppearanceSettings Load()
+    private static TaskbarAppearanceSettings ReadSettings(string path)
     {
-        if (!File.Exists(SettingsPath)) return new();
-        using var stream = File.OpenRead(SettingsPath);
+        using var stream = File.OpenRead(path);
         if (stream.Length > MaximumSettingsBytes) throw new IOException("任务栏外观配置文件过大。");
         return (JsonSerializer.Deserialize<TaskbarAppearanceSettings>(stream, Json)
             ?? throw new IOException("任务栏外观配置为空。")).Validate();
     }
 
-    public void Save(TaskbarAppearanceSettings settings) => Write(SettingsPath, settings.Validate());
+    private static TaskbarAppearanceSettings? TryReadSettings(string path)
+    {
+        try { return ReadSettings(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { return null; }
+    }
+
+    public TaskbarAppearanceSettings Load()
+    {
+        RecoveryMessage = null;
+        if (TryReadSettings(SettingsPath) is { } primary) return primary;
+        if (TryReadSettings(SettingsPath + ".bak") is { } backup)
+        {
+            RecoveryMessage = "任务栏外观主配置不可用，已打开上一份有效配置。";
+            return backup;
+        }
+        if (File.Exists(SettingsPath) || File.Exists(SettingsPath + ".bak"))
+            RecoveryMessage = "任务栏外观配置无法读取，暂用系统默认外观，可在设置中重新选择。";
+        return new();
+    }
+
+    public void Save(TaskbarAppearanceSettings settings)
+    {
+        var validated = settings.Validate();
+        if (TryReadSettings(SettingsPath) is { } previous)
+            Write(SettingsPath + ".bak", previous);
+        else if (File.Exists(SettingsPath))
+            File.Copy(SettingsPath, SettingsPath + ".damaged-" + Guid.NewGuid().ToString("N"));
+        Write(SettingsPath, validated);
+        RecoveryMessage = null;
+    }
 
     public static void WriteComponentSettings(string path, TaskbarAppearanceSettings settings)
     {

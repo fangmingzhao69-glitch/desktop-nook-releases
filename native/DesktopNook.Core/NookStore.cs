@@ -21,8 +21,21 @@ public sealed class NookStore
     private string Vault => Path.Combine(DataDirectory, "vault");
     private string CategoryPolicyPath=>Path.Combine(DataDirectory,"category-policy.json");
     private string OrderPath=>Path.Combine(DataDirectory,"item-order.json");
-    private sealed class ItemOrder {public Dictionary<string,List<string>> Categories {get;set;}=[];}
-    private void SaveOrder(NookState state)=>WriteAtomic(OrderPath,new ItemOrder{Categories=state.Categories.ToDictionary(c=>c.Id,c=>state.Items.Where(i=>i.CategoryId==c.Id).Select(i=>i.Id).ToList())},true);
+    private sealed class ItemOrder
+    {
+        public string? Stamp { get; set; }
+        public Dictionary<string, List<string>> Categories { get; set; } = [];
+    }
+
+    private void SaveOrder(NookState state)
+    {
+        WriteAtomic(OrderPath, new ItemOrder
+        {
+            Stamp = state.OrderStamp,
+            Categories = state.Categories.ToDictionary(c => c.Id,
+                c => state.Items.Where(i => i.CategoryId == c.Id).Select(i => i.Id).ToList())
+        }, true);
+    }
     private bool ApplyOrder(bool recovering)
     {
         ItemOrder? saved=null;
@@ -33,9 +46,11 @@ public sealed class NookStore
             {
                 var order=Read<ItemOrder>(path);
                 if(order.Categories is null||order.Categories.Values.Any(ids=>ids is null||ids.Count!=ids.Distinct(StringComparer.Ordinal).Count()||ids.Any(id=>!Guid.TryParseExact(id,"N",out _))))throw new JsonException("排序记录无效。");
+                // A readable primary can only accept a sidecar from its own commit.
+                if (!recovering && order.Stamp != State.OrderStamp) continue;
                 saved=order;break;
             }
-            catch(Exception ex) when(ex is IOException or JsonException){RecoveryMessages.Add("排序记录不可用，保留索引中的现有顺序。");}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException){RecoveryMessages.Add("排序记录不可用，保留索引中的现有顺序。");}
         }
         if(saved is null)return false;
         bool changed=false;
@@ -53,7 +68,7 @@ public sealed class NookStore
     private bool UncategorizedRemoved()
     {
         foreach(var path in new[]{CategoryPolicyPath,CategoryPolicyPath+".bak"})
-            if(File.Exists(path))try{return Read<CategoryPolicy>(path).UncategorizedRemoved;}catch(JsonException){}
+            if(File.Exists(path))try{return Read<CategoryPolicy>(path).UncategorizedRemoved;}catch(Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { }
         return false;
     }
     private void RememberCategoryDeletion()
@@ -166,16 +181,35 @@ public sealed class NookStore
         finally { if (File.Exists(temp)) File.Delete(temp); if(File.Exists(backupTemp))File.Delete(backupTemp); }
     }
     private bool _recoveringIndex;
+    private bool _operationNeedsReview;
+
+    private void EnsureWritable()
+    {
+        if (_operationNeedsReview)
+            throw new IOException("有未核实的桌面操作。可继续打开已有收纳，修改前请核对操作记录。");
+    }
+
     private void Save(NookState next)
     {
+        EnsureWritable();
         Validate(next);
-        SaveOrder(next);
+        next.OrderStamp = Guid.NewGuid().ToString("N");
         WriteAtomic(StatePath, next, !_recoveringIndex);
         State = next;
-        RememberCategoryDeletion();
+        try { SaveOrder(next); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            RecoveryMessages.Add("主索引已保存，辅助排序记录暂不可写。");
+        }
+        try { RememberCategoryDeletion(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            RecoveryMessages.Add("主索引已保存，分类兼容记录暂不可写。");
+        }
     }
     private void CommitMetadata(NookState next, NookItem item, bool restored)
     {
+        EnsureWritable();
         string pending = Path.Combine(DataDirectory, "manifest-sync-" + item.Id + ".json");
         if (File.Exists(pending) && !ReplayManifest(pending, primaryTrusted: true))
             throw new IOException("该条目的恢复清单仍待同步。释放占用后再试。");
@@ -198,6 +232,7 @@ public sealed class NookStore
     private void SaveManifest(NookItem item, bool restored) => WriteAtomic(ManifestPath(item), new Manifest { Item = item, Restored = restored });
     private void Begin(Migration migration)
     {
+        EnsureWritable();
         if (File.Exists(JournalPath)) throw new IOException("有未完成的迁移，请重新打开程序完成恢复后再操作。");
         WriteAtomic(JournalPath, migration); _checkpoint?.Invoke("journal");
     }
@@ -298,10 +333,13 @@ public sealed class NookStore
             RecoveryMessages.Add("已保留删除未分类的选择，收纳内容保留在现有分类。");
         }
         reconcile|=ApplyOrder(reconcile);
-        RecoverPending();
-        if (!File.Exists(StatePath) || reconcile) Save(State);
-        else SaveOrder(State);
-        RememberCategoryDeletion();
+        try { RecoverPending(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            _operationNeedsReview = true;
+            RecoveryMessages.Add("有未核实的桌面操作，原日志和文件已保留。可继续打开已有收纳。");
+        }
+        if (!_operationNeedsReview && (!File.Exists(StatePath) || reconcile)) Save(State);
         _recoveringIndex = false;
     }
     private void ReconcileManifests(HashSet<string> unresolved)
@@ -329,7 +367,9 @@ public sealed class NookStore
     private void RecoverPending()
     {
         if (!File.Exists(JournalPath)) return;
-        var operation = Read<Migration>(JournalPath); var item = operation.Item; ValidateItem(item);
+        var operation = Read<Migration>(JournalPath);
+        var item = operation.Item ?? throw new IOException("迁移记录缺少条目。");
+        ValidateItem(item);
         var next = Clone(State);
         if (item.Kind == "recycle-bin")
         {
@@ -339,8 +379,15 @@ public sealed class NookStore
         }
         else if (operation.Operation == "collect")
         {
-            if (Exists(item.OriginalPath)&&(!Mutable(item)||!Exists(ManagedPath(item)))) { next.Items.RemoveAll(i => i.Id == item.Id); SaveManifest(item, true); }
-            else if (Exists(ManagedPath(item)) && (Mutable(item)||HashFile(ManagedPath(item)) == item.Hash))
+            bool sourceMatches = Mutable(item) ? Exists(item.OriginalPath) : ShortcutMatches(item.OriginalPath, item.Hash);
+            bool uncommittedShortcut = !Mutable(item) && Exists(item.OriginalPath) &&
+                !next.Items.Any(record => record.Id == item.Id);
+            if (uncommittedShortcut || (sourceMatches && (!Mutable(item) || !Exists(ManagedPath(item)))))
+            {
+                next.Items.RemoveAll(i => i.Id == item.Id);
+                SaveManifest(item, true);
+            }
+            else if (Exists(ManagedPath(item)) && (Mutable(item) || ShortcutMatches(ManagedPath(item), item.Hash)))
             {
                 if (!next.Items.Any(i => i.Id == item.Id)) { if (!next.Categories.Any(c => c.Id == item.CategoryId)) item.CategoryId = FallbackCategory(next); next.Items.Add(item); }
                 SaveManifest(item, false);
@@ -350,12 +397,30 @@ public sealed class NookStore
         else if (operation.Operation == "restore")
         {
             if (!IsDesktopPath(operation.Destination) || (!Mutable(item)&&!IsShortcut(operation.Destination))) throw new IOException("恢复目标无效。");
-            if (Mutable(item)?Exists(operation.Destination)&&!Exists(ManagedPath(item)):File.Exists(operation.Destination)&&HashFile(operation.Destination)==item.Hash) { next.Items.RemoveAll(i => i.Id == item.Id); SaveManifest(item, true); }
-            else if (!Exists(ManagedPath(item)) || (!Mutable(item)&&HashFile(ManagedPath(item)) != item.Hash)) throw new IOException("恢复来源需要检查，已保留全部记录。");
+            string managed = ManagedPath(item);
+            bool sourceExists = Exists(managed);
+            bool destinationVerified = Mutable(item)
+                ? !sourceExists && Exists(operation.Destination) &&
+                    operation.PayloadFingerprint is { } expected &&
+                    PayloadFingerprint(operation.Destination) == expected
+                : ShortcutMatches(operation.Destination, item.Hash);
+            if (destinationVerified)
+            {
+                next.Items.RemoveAll(i => i.Id == item.Id);
+                SaveManifest(item, true);
+            }
+            else if (!sourceExists || (!Mutable(item) && !ShortcutMatches(managed, item.Hash)))
+                throw new IOException("恢复尚不可确认，保留条目及操作记录。");
         }
         else throw new IOException("未知迁移类型。");
         Save(next); End(); RecoveryMessages.Add("已恢复上次中断的操作，快捷方式副本完整保留。");
     }
+    private static bool ShortcutMatches(string path, string hash) =>
+        File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 && HashFile(path) == hash;
+
+    private static string PayloadFingerprint(string path) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(VerifiedContent.Snapshot(path))));
+
     private void CategoryExists(string id) { if (!State.Categories.Any(c => c.Id == id)) throw new ArgumentException("分类不存在。"); }
     public NookItem Collect(string path, string categoryId)
     {
@@ -373,7 +438,20 @@ public sealed class NookStore
         if (HashFile(ManagedPath(item)) != item.Hash) throw new IOException("托管文件校验失败，桌面入口未移除。");
         SaveManifest(item, false); _checkpoint?.Invoke("vault");
         var next = Clone(State); next.Items.Add(item); Save(next); _checkpoint?.Invoke("collect-state");
-        if (HashFile(path) != item.Hash) throw new IOException("收纳时原入口发生变化，已保留两边文件，请重新打开进行核对。");
+        if (!ShortcutMatches(path, item.Hash))
+        {
+            if (File.Exists(path))
+            {
+                // The live operation knows removal has not started. Persist the
+                // cancellation before reporting failure, keeping both file copies.
+                var reverted = Clone(State);
+                reverted.Items.RemoveAll(record => record.Id == item.Id);
+                Save(reverted);
+                SaveManifest(item, true);
+                End();
+            }
+            throw new IOException("收纳时原入口发生变化，已保留两边文件。");
+        }
         File.Delete(path); _checkpoint?.Invoke("source-removed"); End(); return item;
     }
     private NookItem CollectMutable(string path,string categoryId)
@@ -426,7 +504,9 @@ public sealed class NookStore
         if(Mutable(item))
         {
             if(!Exists(ManagedPath(item)))throw new IOException("托管文件或文件夹不在原位置，请先检查后再恢复。");
-            Begin(new(){Operation="restore",Item=item,Destination=destination});
+            EnsureWritable();
+            Begin(new() { Operation = "restore", Item = item, Destination = destination,
+                PayloadFingerprint = PayloadFingerprint(ManagedPath(item)) });
             MovePayload(ManagedPath(item),destination,item.Kind=="folder");_checkpoint?.Invoke("destination-created");
             SaveManifest(item,true);var next=Clone(State);next.Items.RemoveAll(i=>i.Id==id);Save(next);_checkpoint?.Invoke("restore-state");End();return destination;
         }

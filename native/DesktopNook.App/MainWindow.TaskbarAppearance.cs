@@ -38,6 +38,7 @@ public partial class MainWindow
         {
             var session = TaskbarAppearance();
             if (session.Saved.UsesComponent) await session.StartSavedAsync();
+            if (session.ConnectionNotice is { } notice) SetStatus(notice);
         }
         catch (Exception ex) { SetStatus("任务栏外观：" + ex.Message); }
         finally { _startingTaskbarAppearance = false; }

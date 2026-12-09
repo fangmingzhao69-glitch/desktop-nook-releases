@@ -1,0 +1,351 @@
+{
+  "passed": 86,
+  "failed": 0,
+  "runRoot": "C:\\Users\\23584\\AppData\\Local\\Temp\\DesktopNook-Tests-050f62d1afd4483f91e5594eb295e454",
+  "checks": [
+    {
+      "name": "Floating taskbar defaults, validation, atomic persistence and backup",
+      "passed": true
+    },
+    {
+      "name": "Roundtrip preserves shortcut bytes and persistent category",
+      "passed": true
+    },
+    {
+      "name": "Conflict never overwrites, renamed restore preserves both files",
+      "passed": true
+    },
+    {
+      "name": "Desktop roots and file types restricted",
+      "passed": true
+    },
+    {
+      "name": "Category reassignment, deletion and duplicate validation",
+      "passed": true
+    },
+    {
+      "name": "Interrupted collect recovery: journal",
+      "passed": true
+    },
+    {
+      "name": "Interrupted collect recovery: vault",
+      "passed": true
+    },
+    {
+      "name": "Interrupted collect recovery: collect-state",
+      "passed": true
+    },
+    {
+      "name": "Interrupted collect recovery: source-removed",
+      "passed": true
+    },
+    {
+      "name": "Interrupted restore recovery: journal",
+      "passed": true
+    },
+    {
+      "name": "Interrupted restore recovery: destination-created",
+      "passed": true
+    },
+    {
+      "name": "Interrupted restore recovery: restore-state",
+      "passed": true
+    },
+    {
+      "name": "Source changes during collection are not deleted",
+      "passed": true
+    },
+    {
+      "name": "Recycle Bin distinct state roundtrip, no file emulation",
+      "passed": true
+    },
+    {
+      "name": "Recycle Bin interrupted hide restores original state",
+      "passed": true
+    },
+    {
+      "name": "Corrupt config rebuilt from manifests, damaged originals retained",
+      "passed": true
+    },
+    {
+      "name": "Corrupt backup does not resurrect restored entry",
+      "passed": true
+    },
+    {
+      "name": "Different shortcuts to same application stay independent",
+      "passed": true
+    },
+    {
+      "name": "Windows security alternate streams preserved on roundtrip",
+      "passed": true
+    },
+    {
+      "name": "Repeated category and item renames in actual LocalAppData retain attributes and backup",
+      "passed": true
+    },
+    {
+      "name": "Removing a menu entry retains recovery copy and system item is protected",
+      "passed": true
+    },
+    {
+      "name": "Regular documents remain editable and restore latest content",
+      "passed": true
+    },
+    {
+      "name": "Nested folders including empty directories roundtrip without recursive deletion",
+      "passed": true
+    },
+    {
+      "name": "Folder same-name conflicts never overwrite either tree",
+      "passed": true
+    },
+    {
+      "name": "Folder collect interruption recovery: journal",
+      "passed": true
+    },
+    {
+      "name": "Folder collect interruption recovery: mutable-moved",
+      "passed": true
+    },
+    {
+      "name": "Folder collect interruption recovery: collect-state",
+      "passed": true
+    },
+    {
+      "name": "Folder restore interruption recovery: journal",
+      "passed": true
+    },
+    {
+      "name": "Folder restore interruption recovery: destination-created",
+      "passed": true
+    },
+    {
+      "name": "Folder restore interruption recovery: restore-state",
+      "passed": true
+    },
+    {
+      "name": "Mutable restore destination created concurrently is retained",
+      "passed": true
+    },
+    {
+      "name": "Cross-volume folder payload remains on source volume and restores",
+      "passed": true
+    },
+    {
+      "name": "User entry.json files never collide with or become recovery manifests",
+      "passed": true
+    },
+    {
+      "name": "Lost collection index can be merged from intact records without moving payloads",
+      "passed": true
+    },
+    {
+      "name": "Custom category order persists without changing other categories or payloads",
+      "passed": true
+    },
+    {
+      "name": "All view follows category order and each category custom sequence",
+      "passed": true
+    },
+    {
+      "name": "Invalid reorder refuses duplicate missing and foreign identifiers atomically",
+      "passed": true
+    },
+    {
+      "name": "Uncategorized deletion preserves contents and remains deleted after reload",
+      "passed": true
+    },
+    {
+      "name": "Categories can be added reordered and removed without uncategorized",
+      "passed": true
+    },
+    {
+      "name": "Last category deletion and invalid destination never alter state",
+      "passed": true
+    },
+    {
+      "name": "Locked manifest cannot leave a half deleted category index",
+      "passed": true
+    },
+    {
+      "name": "Recovery remaps stale uncategorized manifests to an existing category",
+      "passed": true
+    },
+    {
+      "name": "Uncategorized deletion survives recovery from both damaged indexes",
+      "passed": true
+    },
+    {
+      "name": "Independent category order survives stale and damaged indexes",
+      "passed": true
+    },
+    {
+      "name": "Order record follows membership and never resurrects moved or removed entries",
+      "passed": true
+    },
+    {
+      "name": "Relocation preserves source, orders, preferences, empty folders and streams",
+      "passed": true
+    },
+    {
+      "name": "Interrupted relocation leaves original authoritative: storage-copied",
+      "passed": true
+    },
+    {
+      "name": "Interrupted relocation leaves original authoritative: storage-verified",
+      "passed": true
+    },
+    {
+      "name": "Relocation refuses existing targets and source changes",
+      "passed": true
+    },
+    {
+      "name": "Installation storage moves mutable files and folders across real volumes",
+      "passed": true
+    },
+    {
+      "name": "Interrupted cross-volume transfer retains complete source: cross-volume-copied",
+      "passed": true
+    },
+    {
+      "name": "Interrupted cross-volume transfer retains complete source: cross-volume-published",
+      "passed": true
+    },
+    {
+      "name": "External legacy content is copied inside new data and survives backup recovery",
+      "passed": true
+    },
+    {
+      "name": "Installation data cannot collect itself or copy recursively into itself",
+      "passed": true
+    },
+    {
+      "name": "Notes category moves and permanent deletes persist without archive",
+      "passed": true
+    },
+    {
+      "name": "Notes format one migrates into grouped categories and preserves legacy archive",
+      "passed": true
+    },
+    {
+      "name": "Markdown exports names, categories, text and standard task checkboxes",
+      "passed": true
+    },
+    {
+      "name": "Partial task strike ranges persist independently and export in display order",
+      "passed": true
+    },
+    {
+      "name": "Multiline checklist paste retains literal lines without interpreting markers",
+      "passed": true
+    },
+    {
+      "name": "Text record strikeout survives storage, Markdown, and note type conversion",
+      "passed": true
+    },
+    {
+      "name": "Notes duplicate names, dangling references and stale revisions are rejected",
+      "passed": true
+    },
+    {
+      "name": "Notes preserve the previous display order on upgrade and store manual order by category",
+      "passed": true
+    },
+    {
+      "name": "Changing note kind keeps text, duplicates and matching completion states",
+      "passed": true
+    },
+    {
+      "name": "Notes recover valid backup and preserve damaged bytes without rotating corruption",
+      "passed": true
+    },
+    {
+      "name": "Notes mutable draft records do not alter committed snapshots",
+      "passed": true
+    },
+    {
+      "name": "Notes failed writes leave committed state and draft available for retry",
+      "passed": true
+    },
+    {
+      "name": "Bold formatting survives save, copy isolation, kind conversion and Markdown export",
+      "passed": true
+    },
+    {
+      "name": "Bold range validation rejects malformed input without replacing committed notes",
+      "passed": true
+    },
+    {
+      "name": "Bold spans across CRLF lines are mapped correctly and export combined formatting safely",
+      "passed": true
+    },
+    {
+      "name": "Cross-volume cleanup rejects a replaced parent junction without touching outside files",
+      "passed": true
+    },
+    {
+      "name": "Cross-volume cleanup rejects a different source inode even with identical bytes",
+      "passed": true
+    },
+    {
+      "name": "Semantically invalid category metadata falls back to a valid backup",
+      "passed": true
+    },
+    {
+      "name": "Missing primary and repeated damaged primary retain validated catalog backups",
+      "passed": true
+    },
+    {
+      "name": "Corrupt manifest does not block a valid catalog backup",
+      "passed": true
+    },
+    {
+      "name": "Formatting removal and CRLF export survive conversion",
+      "passed": true
+    },
+    {
+      "name": "Failed archive never leaves a recovery tombstone and rename retries its manifest",
+      "passed": true
+    },
+    {
+      "name": "Malformed or locked metadata replay cannot block a valid index",
+      "passed": true
+    },
+    {
+      "name": "Archive replay chooses the verified index at metadata-journal",
+      "passed": true
+    },
+    {
+      "name": "Archive replay chooses the verified index at metadata-index",
+      "passed": true
+    },
+    {
+      "name": "Archive replay chooses the verified index at metadata-manifest",
+      "passed": true
+    },
+    {
+      "name": "Interrupted collection keeps an entry when another shortcut takes the old name",
+      "passed": true
+    },
+    {
+      "name": "Malformed or ambiguous operation journal keeps the catalog open without applying an unverified restore",
+      "passed": true
+    },
+    {
+      "name": "Sorting failure cannot publish and a blocked order sidecar does not stop startup",
+      "passed": true
+    },
+    {
+      "name": "Relocation reuses an unchanged interrupted copy and repairs a verified active manifest",
+      "passed": true
+    },
+    {
+      "name": "Notes reject concurrent stale writers and export complete Unicode characters",
+      "passed": true
+    },
+    {
+      "name": "Taskbar appearance recovers a valid previous profile after repeated corruption",
+      "passed": true
+    }
+  ]
+}

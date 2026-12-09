@@ -1,0 +1,16 @@
+[
+  {
+    "mode": "unchanged",
+    "code": 2,
+    "oldRestored": true,
+    "rolledBack": true,
+    "newDataRetained": false
+  },
+  {
+    "mode": "modified",
+    "code": 2,
+    "oldRestored": false,
+    "rolledBack": false,
+    "newDataRetained": true
+  }
+]

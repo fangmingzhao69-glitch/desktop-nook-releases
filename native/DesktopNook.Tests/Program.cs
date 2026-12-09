@@ -657,6 +657,94 @@ Test("Archive replay chooses the verified index at " + point, root =>
     Assert(reopened.State.Items.Any(i => i.Id == item.Id) == (point == "metadata-journal"), "only committed operations are replayed");
     Assert(Directory.GetFiles(data, "manifest-sync-*.json").Length == 0 && File.Exists(reopened.ManagedPath(item)), "idempotent replay preserves payload");
 });
+Test("Interrupted collection keeps an entry when another shortcut takes the old name", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    string source = FileAt(desktop, "original.url", "[InternetShortcut]\nURL=https://example.invalid/");
+    var engine = new NookStore(data, [desktop], bin, step => { if (step == "source-removed") throw new IOException("interrupted"); });
+    try { engine.Collect(source, "office"); } catch (IOException) { }
+    File.WriteAllText(source, "[InternetShortcut]\nURL=https://different.invalid/");
+    var reopened = new NookStore(data, [desktop], bin);
+    Assert(reopened.State.Items.Count == 1 && File.Exists(reopened.ManagedPath(reopened.State.Items.Single())), "committed entry and stored file retained");
+    Assert(File.ReadAllText(source).Contains("different.invalid"), "unrelated replacement kept");
+});
+Test("Malformed or ambiguous operation journal keeps the catalog open without applying an unverified restore", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin, storeAllPayloads: true);
+    var item = store.Collect(FileAt(desktop, "payload.txt", "original"), "office");
+    string journal = Path.Combine(data, "migration.json");
+    File.WriteAllText(journal, "{");
+    var reopened = new NookStore(data, [desktop], bin, storeAllPayloads: true);
+    Assert(reopened.State.Items.Count == 1 && File.ReadAllText(journal) == "{", "malformed record retained without startup failure");
+    File.Move(store.ManagedPath(item), Path.Combine(root, "preserved.txt"));
+    File.WriteAllText(item.OriginalPath, "unrelated");
+    File.WriteAllText(journal, JsonSerializer.Serialize(new Migration { Operation = "restore", Destination = item.OriginalPath, Item = item }));
+    reopened = new NookStore(data, [desktop], bin, storeAllPayloads: true);
+    Assert(reopened.State.Items.Count == 1 && File.Exists(journal) && File.ReadAllText(item.OriginalPath) == "unrelated", "absence of proof cannot imply successful return");
+});
+Test("Sorting failure cannot publish and a blocked order sidecar does not stop startup", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    var a = store.Collect(FileAt(desktop, "a.url", "a"), "office");
+    var b = store.Collect(FileAt(desktop, "b.url", "b"), "office");
+    bool rejected = false;
+    using (File.Open(Path.Combine(data, "state.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        try { store.ReorderItems("office", [b.Id, a.Id]); } catch (IOException) { rejected = true; }
+    }
+    Assert(rejected && new NookStore(data, [desktop], bin).OrderedItems("office").First().Id == a.Id, "failed ordering did not become durable");
+    using (File.Open(Path.Combine(data, "item-order.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        store = new NookStore(data, [desktop], bin);
+        store.ReorderItems("office", [b.Id, a.Id]);
+    }
+    Assert(new NookStore(data, [desktop], bin).OrderedItems("office").First().Id == b.Id, "obsolete sidecar cannot overwrite committed order");
+});
+Test("Relocation reuses an unchanged interrupted copy and repairs a verified active manifest", root =>
+{
+    var (desktop, data, bin) = Setup(root);
+    var store = new NookStore(data, [desktop], bin);
+    var item = store.Collect(FileAt(desktop, "known.url", "entry"), "office");
+    var manifest = Path.Combine(data, "vault", item.Id, "entry.json");
+    File.WriteAllText(manifest, "{");
+    var target = Path.Combine(root, "new-data");
+    for (int n = 0; n < 2; n++)
+        try { StorageRelocation.Migrate(data, target, [desktop], bin, step => { if (step == "storage-copied") throw new IOException("interrupted"); }); } catch (IOException) { }
+    Assert(Directory.GetDirectories(root, "new-data.migrating-*").Length == 1, "one staging copy after two retries");
+    StorageRelocation.Migrate(data, target, [desktop], bin);
+    var migrated = new NookStore(target, [desktop], bin);
+    Assert(migrated.State.Items.Single().Id == item.Id && File.ReadAllText(manifest) == "{", "verified index recovered destination manifest only");
+});
+Test("Notes reject concurrent stale writers and export complete Unicode characters", root =>
+{
+    var initial = new NotesStore(root);
+    var draft = initial.Draft(); var project = NotesStore.AddProject(draft, "fixture");
+    const string text = "A\U00020BB7B";
+    draft.Notes.Add(new() { ProjectId = project.Id, Text = text, BodyBolds = [new(1, 1)] });
+    initial.Commit(draft);
+    var html = System.Net.WebUtility.HtmlDecode(NotesMarkdown.Export(initial.State));
+    Assert(html.Contains("\U00020BB7") && !html.Contains('\uFFFD'), "formatted export cannot cut a surrogate pair");
+    var other = new NotesStore(root); var stale = other.Draft();
+    draft.Notes[0].Title = "committed"; initial.Commit(draft);
+    stale.Notes[0].Title = "stale";
+    bool rejected = false;
+    try { other.Commit(stale); } catch (IOException) { rejected = true; }
+    Assert(rejected && new NotesStore(root).State.Notes[0].Title == "committed", "disk conflict preserves first commit");
+});
+Test("Taskbar appearance recovers a valid previous profile after repeated corruption", root =>
+{
+    var store = new TaskbarAppearanceStore(root);
+    store.Save(new TaskbarAppearanceSettings { Enabled = true, Style = "clear" });
+    store.Save(new TaskbarAppearanceSettings { Enabled = true, Style = "liquid" });
+    File.WriteAllText(store.SettingsPath, "{");
+    var previous = store.Load();
+    Assert(previous.Style == "clear", "previous profile recovered");
+    store.Save(previous);
+    File.WriteAllText(store.SettingsPath, "{");
+    Assert(store.Load().Style == "clear", "second failure still has valid backup");
+});
 var failed = results.Count(r => JsonSerializer.Serialize(r).Contains("\"passed\":false"));
 var output = args.FirstOrDefault() ?? Path.Combine(runRoot,"results.json");Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
 File.WriteAllText(output,JsonSerializer.Serialize(new{passed=results.Count-failed,failed,runRoot,checks=results},new JsonSerializerOptions{WriteIndented=true}));

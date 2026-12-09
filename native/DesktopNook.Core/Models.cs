@@ -23,6 +23,8 @@ public sealed class NookItem
 public sealed class NookState
 {
     public int Version { get; set; } = 1;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OrderStamp { get; set; }
     public List<Category> Categories { get; set; } = [new() { Id = "office", Name = "办公效率" }, new() { Id = "design", Name = "创意设计" }, new() { Id = "dev", Name = "开发工具" }, new() { Id = "uncategorized", Name = "未分类" }];
     public List<NookItem> Items { get; set; } = [];
 }
@@ -32,6 +34,7 @@ public sealed class Migration
     public string Operation { get; set; } = "";
     public NookItem Item { get; set; } = new();
     public string Destination { get; set; } = "";
+    public string? PayloadFingerprint { get; set; }
 }
 
 public sealed class Manifest

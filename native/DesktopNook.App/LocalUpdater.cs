@@ -186,6 +186,54 @@ internal static class LocalUpdater
         }
     }
 
+    private static bool TryRestoreOldProgram(UpdatePlan plan, string backup, string directory, out string? rejected)
+    {
+        rejected = null;
+        if (plan.Installer || !File.Exists(backup) || plan.MetadataInventory is null) return false;
+        string proposed = plan.Target + ".rollback-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            if (Hash(plan.Target) != plan.CandidateHash || Hash(backup) != plan.PreviousHash ||
+                !VerifiedContent.Equal(plan.MetadataInventory, VerifiedContent.Snapshot(Path.Combine(directory, "metadata-backup"))))
+                return false;
+
+            // A child that already changed data might now require a newer format.
+            foreach (var entry in plan.MetadataInventory)
+            {
+                if (entry.Value.StartsWith("directory:", StringComparison.Ordinal)) continue;
+                string live = Path.Combine(plan.DataRoot, entry.Key.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(live) || VerifiedContent.Snapshot(live)[""] != entry.Value) return false;
+            }
+
+            foreach (string primary in new[] { "state.json", "item-order.json", "category-policy.json",
+                "preferences.json", "storage.json", "Notes/notes.json", "TaskbarAppearance/settings.json" })
+            {
+                if (!plan.MetadataInventory.ContainsKey(primary) &&
+                    File.Exists(Path.Combine(plan.DataRoot, primary.Replace('/', Path.DirectorySeparatorChar))))
+                    return false;
+            }
+
+            NookStore.CopyPreservingStreams(backup, proposed);
+            if (Hash(proposed) != plan.PreviousHash) return false;
+            string displaced = plan.Target + ".failed-" + Guid.NewGuid().ToString("N");
+            File.Move(plan.Target, displaced);
+            try { File.Move(proposed, plan.Target); }
+            catch
+            {
+                if (!File.Exists(plan.Target)) File.Move(displaced, plan.Target);
+                throw;
+            }
+            rejected = displaced;
+            return true;
+        }
+        catch (Exception error) when (IsRetentionFailure(error)) { return false; }
+        finally
+        {
+            try { if (File.Exists(proposed)) File.Delete(proposed); }
+            catch (Exception error) when (IsRetentionFailure(error)) { }
+        }
+    }
+
     public static int Apply(string planPath)
     {
         var log=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(planPath))!,"update-result.json");var backup="";var replaced=false;UpdatePlan? plan=null;
@@ -209,8 +257,6 @@ internal static class LocalUpdater
                 File.Move(plan.Target,backup,false);
                 try{DesktopNook.Core.NookStore.CopyPreservingStreams(plan.Candidate,plan.Target);if(Hash(plan.Target)!=plan.CandidateHash)throw new IOException("新版程序校验失败。");replaced=true;}
                 catch{if(File.Exists(plan.Target))File.Move(plan.Target,plan.Target+".failed-"+Guid.NewGuid().ToString("N"));File.Move(backup,plan.Target);backup="";throw;}
-                var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopNook",true);
-                using(key){if(string.Equals(key?.GetValue("InstallLocation") as string,Path.GetDirectoryName(plan.Target),StringComparison.OrdinalIgnoreCase))key!.SetValue("DisplayVersion",plan.Version);}
             }
             var start=new ProcessStartInfo(plan.Target){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(plan.Target)!};
             if(plan.Sandbox is not null){start.ArgumentList.Add("--sandbox");start.ArgumentList.Add(plan.Sandbox);start.ArgumentList.Add("--data-root");start.ArgumentList.Add(plan.DataRoot);}
@@ -232,9 +278,25 @@ internal static class LocalUpdater
                 catch(UnauthorizedAccessException) { }
                 catch(JsonException) { /* A legacy writer may still be publishing. */ }
             }if(updated.HasExited)break;Thread.Sleep(100);}
-            File.WriteAllText(log,JsonSerializer.Serialize(new{success=confirmed,version=plan.Version,replaced,backup,processId=updated.Id,
-                target=plan.Target, previousHash=plan.PreviousHash,
-                reason=confirmed?"":"新版未确认就绪，旧程序备份保留"},Json));
+            string? failedBinary = null;
+            bool rolledBack = !confirmed && replaced && updated.HasExited &&
+                TryRestoreOldProgram(plan, backup, directory, out failedBinary);
+            File.WriteAllText(log, JsonSerializer.Serialize(new
+            {
+                success = confirmed, version = plan.Version, replaced = replaced && !rolledBack, backup, processId = updated.Id,
+                target = plan.Target, previousHash = plan.PreviousHash, rolledBack, failedBinary,
+                reason = confirmed ? "" : rolledBack ? "新版未通过启动验证，已恢复旧程序" : "新版未确认就绪，旧程序备份保留"
+            }, Json));
+            if (confirmed && !plan.Installer)
+            {
+                try
+                {
+                    using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopNook", true);
+                    if (string.Equals(key?.GetValue("InstallLocation") as string, Path.GetDirectoryName(plan.Target), StringComparison.OrdinalIgnoreCase))
+                        key!.SetValue("DisplayVersion", plan.Version);
+                }
+                catch (Exception error) when (IsRetentionFailure(error) || error is System.Security.SecurityException) { }
+            }
             if (confirmed)
             {
                 // Cleanup is opportunistic. The successful update receipt stays authoritative.
