@@ -119,6 +119,13 @@ internal static class GlassMaterialVerification
         {
             ThemePalette.Apply(mode, "glass");
             await Task.Delay(250);
+            check(main.TitleSurface.Background is SolidColorBrush { Color.A: > 0 and <= 32 } &&
+                ReferenceEquals(main.TitleSurface.Background, main.GlassFooterSurface.Background) &&
+                ReferenceEquals(main.TitleSurface.BorderBrush, main.GlassFooterSurface.BorderBrush),
+                mode + " 顶栏和底栏共用透明底色及分隔线");
+            check(main.Summary.FontWeight == FontWeights.SemiBold && main.Summary.Effect is not null &&
+                ReferenceEquals(main.Summary.Effect, main.BrandSubtitle.Effect),
+                mode + " 小字采用半粗字重，顶栏和底栏共享局部字边效果");
             var tint = ((SolidColorBrush)main.Surface.Background).Color;
             check(tint.A is > 0 and <= 6, mode + " 晴空玻璃主体只保留鼠标命中所需的低透明度底色");
             var local = ((SolidColorBrush)main.Resources["NoteSurfaceBrush"]).Color;

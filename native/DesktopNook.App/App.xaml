@@ -225,9 +225,11 @@
     </Style>
     <Style x:Key="CategoryTab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="FontWeight" Value="{DynamicResource PanelLabelWeight}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="8" BorderBrush="Transparent" BorderThickness="2">
-          <Grid><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Grid><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Effect="{DynamicResource GlassLabelEdge}"/>
             <Border x:Name="Indicator" Height="2" Width="16" CornerRadius="1" HorizontalAlignment="Center"
               VerticalAlignment="Bottom" Background="{DynamicResource AccentInkBrush}" IsHitTestVisible="False" Visibility="Collapsed"/>
           </Grid>

@@ -48,6 +48,7 @@ public partial class MainWindow
         DockPanel.SetDock(_addNote,Dock.Right); title.Children.Add(_addNote);
         var heading = NotesText("便签与待办",15);
         heading.FontWeight = FontWeights.SemiBold;
+        heading.SetResourceReference(EffectProperty, "GlassLabelEdge");
         heading.Foreground = (Brush)FindResource("Ink");
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         copy.Children.Add(heading);
@@ -59,6 +60,7 @@ public partial class MainWindow
         manage.Content=DesignGlyphs.Path(DesignGlyphs.More);
         manage.Width=32;manage.Height=32;manage.Padding=new Thickness(0);DockPanel.SetDock(manage,Dock.Right); projects.Children.Add(manage);
         _notesArchiveButton = NotesButton("查看归档", _ => ToggleNotesArchive());
+        _notesArchiveButton.SetResourceReference(EffectProperty, "GlassLabelEdge");
         AutomationProperties.SetAutomationId(_notesArchiveButton, "NotesArchive");
         DockPanel.SetDock(_notesArchiveButton, Dock.Right);
         projects.Children.Add(_notesArchiveButton);
@@ -81,6 +83,8 @@ public partial class MainWindow
         _noteSearch.TextChanged+=(_,_)=>{if(_renderingNotes||NoteProject is null)return;NoteProject.Search=_noteSearch.Text;_notesSearchHint.Visibility=_noteSearch.Text.Length==0?Visibility.Visible:Visibility.Collapsed;NotesChanged();_notesSearch.Stop();_notesSearch.Start();};
         _notesSearchLayer=new Grid();_notesSearchLayer.Children.Add(_noteSearch);_notesSearchHint=NotesText("搜索当前分类的记录…",12);_notesSearchHint.Margin=new Thickness(10,0,10,8);_notesSearchHint.IsHitTestVisible=false;_notesSearchHint.Foreground=Brush("TextSecondaryBrush");_notesSearchLayer.Children.Add(_notesSearchHint);body.Children.Add(_notesSearchLayer);
         _notesCounts=NotesText("",11);AutomationProperties.SetName(_notesCounts,"分类记录统计");
+        _notesCounts.SetResourceReference(EffectProperty, "GlassLabelEdge");
+        _notesCounts.SetResourceReference(TextBlock.FontWeightProperty, "PanelLabelWeight");
         var statistics = new DockPanel { Margin = new Thickness(0,0,0,8), LastChildFill = true };
         var formatting = CreateNoteFormatToolbar(); DockPanel.SetDock(formatting, Dock.Right); statistics.Children.Add(formatting);
         statistics.Children.Add(_notesCounts); Grid.SetRow(statistics,1); body.Children.Add(statistics);

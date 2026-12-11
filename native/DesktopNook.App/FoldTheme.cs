@@ -64,7 +64,7 @@ internal sealed record FoldTheme(string Id, string Name, FoldTheme.Paper Light, 
         {
             ["CanvasBrush"]=canvas, ["CanvasSubtleBrush"]=Blend(canvas,line,.2), ["SurfaceBrush"]=surface,
             ["SurfaceSubtleBrush"]=Blend(surface,line,.22), ["TextPrimaryBrush"]=ink,
-            ["TextSecondaryBrush"]=IsGlass ? Parse(dark ? "#D2DBE7" : "#344150") : Blend(muted,ink,dark ? .14 : .38),
+            ["TextSecondaryBrush"]=IsGlass ? Parse(dark ? "#EDF4FC" : "#263242") : Blend(muted,ink,dark ? .14 : .38),
             ["TextFaintBrush"]=IsGlass ? Parse(dark ? "#D2DBE7" : "#344150") : muted,
             ["EditorSelectionBrush"]=IsGlass ? Parse("#238ACC") : primary,
             ["LineBrush"]=line, ["OutlineBrush"]=Blend(line,ink,dark ? .28 : .38),

@@ -30,9 +30,13 @@ internal static class PanelVisualStyle
         // Unsupported composition keeps the readable opaque surface.
         // Leave a little alpha for the layered window to receive clicks on empty space.
         byte surfaceAlpha = glassTheme ? ThemePalette.IsDark ? (byte)3 : (byte)6 : crystal ? (byte)150 : glass ? (byte)170 : (byte)226;
-        byte titleAlpha = glassTheme ? ThemePalette.IsDark ? (byte)55 : (byte)85 : glass ? (byte)130 : (byte)255;
+        byte titleAlpha = glass && materialReady ? (byte)130 : (byte)255;
+        var titleBrush = glassTheme
+            ? new SolidColorBrush(Color.FromArgb(22, canvas.R, canvas.G, canvas.B))
+            : new SolidColorBrush(Color.FromArgb(titleAlpha, title.R, title.G, title.B));
+        titleBrush.Freeze();
         main.ApplyPanelSurface(new SolidColorBrush(Color.FromArgb(!paper && materialReady ? surfaceAlpha : (byte)255, canvas.R, canvas.G, canvas.B)),
-            new SolidColorBrush(Color.FromArgb(glass && materialReady ? titleAlpha : (byte)255, title.R, title.G, title.B)), paper ? 1 : glass ? 0 : .32,
+            titleBrush, paper ? 1 : glass ? 0 : .32,
             paper ? 1 : glass ? 0 : .38);
         main.ApplyGlassDetails(crystal && materialReady);
         main.PanelMotion.InvalidateSnapshot();
@@ -62,7 +66,7 @@ public partial class MainWindow
     {
         GlassSheen.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         bool clearGlass = enabled && ThemePalette.Family.IsGlass;
-        GlassSheen.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, clearGlass ? "ClearSkySheenBrush" : "CrystalGlassSheenBrush");
+        GlassSheen.Background = clearGlass ? Brushes.Transparent : (Brush)FindResource("CrystalGlassSheenBrush");
         GlassSheen.BorderThickness = clearGlass ? new Thickness(1.5) : new Thickness(0);
         GlassSheen.BorderBrush = clearGlass ? GlassCornerHighlights : Brushes.Transparent;
         Surface.BorderBrush = clearGlass
@@ -83,15 +87,20 @@ public partial class MainWindow
             return brush;
         }
         bool dark = ThemePalette.IsDark;
+        Resources["GlassFooterBrush"] = clearGlass ? TitleSurface.Background : Brushes.Transparent;
+        var barLine = clearGlass ? Tint("SurfaceBrush", dark ? (byte)48 : (byte)80) : Brushes.Transparent;
+        Resources["GlassFooterLineBrush"] = barLine;
+        Resources["PanelLabelWeight"] = clearGlass ? FontWeights.SemiBold : FontWeights.Normal;
         if (clearGlass)
         {
-            TitleSurface.BorderBrush = Tint("SurfaceBrush", dark ? (byte)46 : (byte)94);
+            TitleSurface.BorderBrush = barLine;
             var labelEdge = new DropShadowEffect
             {
                 Color = dark ? Color.FromRgb(6, 19, 33) : Color.FromRgb(239, 250, 255),
-                BlurRadius = 2.5,
-                ShadowDepth = 0,
-                Opacity = .88,
+                BlurRadius = 2,
+                ShadowDepth = 1,
+                Direction = 270,
+                Opacity = 1,
                 RenderingBias = RenderingBias.Performance
             };
             labelEdge.Freeze();
@@ -148,23 +157,13 @@ public partial class MainWindow
         Resources["PanelFooterSurfaceBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("SurfaceSubtleBrush");
         Resources["PanelFooterLineBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("LineBrush");
         Resources["PanelFooterActionBrush"] = clearGlass ? Brushes.Transparent : ThemePalette.Brush("SelectionBrush");
-        Resources["GlassFooterLineBrush"] = clearGlass ? Tint("SurfaceBrush", dark ? (byte)55 : (byte)88) : Brushes.Transparent;
         if (clearGlass)
         {
-            var footer = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(dark ? (byte)28 : (byte)100, 228, 245, 255), 0),
-                new(dark ? Colors.Transparent : Color.FromArgb(132, 237, 249, 255), .45),
-                new(dark ? Color.FromArgb(42, 30, 67, 90) : Color.FromArgb(115, 222, 242, 253), 1)
-            }, new Point(0, 0), new Point(0, 1));
-            footer.Freeze();
-            Resources["GlassFooterBrush"] = footer;
             Resources["FoldCreaseShadeBrush"] = Tint("TextPrimaryBrush", 12);
             Resources["FoldCreaseLightBrush"] = Tint("SurfaceBrush", 25);
         }
         else
         {
-            Resources["GlassFooterBrush"] = Brushes.Transparent;
             Resources.Remove("FoldCreaseShadeBrush");
             Resources.Remove("FoldCreaseLightBrush");
         }
