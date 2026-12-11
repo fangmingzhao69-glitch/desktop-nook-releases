@@ -25,110 +25,154 @@ internal static class GlassMaterialVerification
 
     internal static async Task CheckSurface(MainWindow main, Window board, string root, Action<bool,string> check)
     {
-        main.FinishPanelMotion(); main.KeepOpenForVerification = true;
-        board.Content = new Border { Background = new LinearGradientBrush(Colors.SlateBlue, Colors.DarkSalmon, 35) };
-        GroupPreviewVerification.PlaceBehind(board, main); main.Activate();
-        for (int i = 0; i < 25 && main.GlassMaterial?.HasFrame != true; i++) await Task.Delay(100);
-        check(main.GlassMaterial is { HasFrame: true, Running: true }, "连续玻璃使用实际后方背景，独立于前景内容绘制");
-        check(main.GlassBackdropImage.Source is BitmapSource soft && soft.PixelWidth < main.ActualWidth &&
-            main.GlassBackdropImage.Effect is null, "玻璃背景使用较小的预柔化位图，避免全尺寸模糊中间表面");
-        board.Content = new Border { Background = Brushes.CadetBlue };
-        await Task.Delay(1300);
-        int before = main.GlassMaterial!.UpdatedFrames;
-        var backingBitmap = main.GlassBackdropImage.Source;
-        board.Content = new Border { Background = Brushes.SandyBrown };
-        for (int i = 0; i < 20 && main.GlassMaterial.UpdatedFrames == before; i++) await Task.Delay(100);
-        check(main.GlassMaterial.UpdatedFrames > before, "后方背景改变时玻璃材质会更新");
-        check(ReferenceEquals(backingBitmap, main.GlassBackdropImage.Source), "背景变化原地更新同一位图，避免持续创建原生图片资源");
-        await Task.Delay(1000);
-        before = main.GlassMaterial.UpdatedFrames;
-        main.SetStatus("独立沙箱：前景变化不进入背景采样");
-        await Task.Delay(1000);
-        check(main.GlassMaterial.UpdatedFrames == before, "前景自身被排除，状态文字更新不造成背景反馈");
-        check(GetWindowDisplayAffinity(new WindowInteropHelper(main).Handle, out uint affinity) && affinity == 0,
+        main.FinishPanelMotion();
+        main.KeepOpenForVerification = true;
+        ThemePalette.Apply("dark", "glass");
+        var scene = new Canvas
+        {
+            Background = new LinearGradientBrush(Color.FromRgb(30, 60, 91), Color.FromRgb(22, 54, 70), 60),
+            UseLayoutRounding = true,
+            SnapsToDevicePixels = true
+        };
+        board.Content = scene;
+        GroupPreviewVerification.PlaceBehind(board, main);
+        main.Activate();
+        board.UpdateLayout();
+
+        var start = main.PointToScreen(new Point(main.ActualWidth * .09, main.ActualHeight * .65));
+        var patch = new ScreenPoint((int)Math.Round(start.X), (int)Math.Round(start.Y));
+        var corner = board.PointFromScreen(new Point(patch.X, patch.Y));
+        var dpi = VisualTreeHelper.GetDpi(board);
+        var caption = new TextBlock
+        {
+            Text = "后方窗口",
+            Foreground = Brushes.White,
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold
+        };
+        Canvas.SetLeft(caption, corner.X);
+        Canvas.SetTop(caption, corner.Y - 83);
+        scene.Children.Add(caption);
+        var legend = new TextBlock
+        {
+            Text = "细线间隔 1 像素  ·  小字 11 DIP",
+            Foreground = Brushes.LightCyan,
+            FontSize = 11
+        };
+        Canvas.SetLeft(legend, corner.X);
+        Canvas.SetTop(legend, corner.Y - 48);
+        scene.Children.Add(legend);
+
+        var lines = new System.Windows.Shapes.Rectangle[120];
+        for (int index = 0; index < lines.Length; index++)
+        {
+            var line = new System.Windows.Shapes.Rectangle
+            {
+                Width = 1 / dpi.DpiScaleX,
+                Height = 28,
+                Fill = index % 2 == 0 ? Brushes.LightCyan : Brushes.MidnightBlue
+            };
+            Canvas.SetLeft(line, corner.X + index / dpi.DpiScaleX);
+            Canvas.SetTop(line, corner.Y);
+            scene.Children.Add(line);
+            lines[index] = line;
+        }
+
+        main.Opacity = 0;
+        await Task.Delay(250);
+        var bare = ScreenPixels(patch with { Y = patch.Y + 8 }, 12);
+        GroupPreviewVerification.Snapshot(main, Path.Combine(root, "detail-uncovered.png"));
+        main.Opacity = 1;
+        await Task.Delay(250);
+        var throughGlass = ScreenPixels(patch with { Y = patch.Y + 8 }, bare.Length);
+        check(bare.Zip(bare.Skip(1), PixelDistance).All(delta => delta >= 100),
+            "校验背景含有相邻高反差的一像素细线");
+        check(bare.Zip(throughGlass, PixelDistance).All(delta => delta <= 8),
+            "通过折页中心逐像素看到后方细线，间隔与对比度保持");
+        GroupPreviewVerification.Snapshot(main, Path.Combine(root, "detail-through-glass.png"));
+
+        nint handle = new WindowInteropHelper(main).Handle;
+        var empty = main.PointToScreen(new Point(main.ActualWidth * .42, main.ActualHeight * .72));
+        check(WindowFromPoint(new((int)empty.X, (int)empty.Y)) == handle,
+            "透明留白继续接收折页的鼠标输入");
+        check(GetWindowDisplayAffinity(handle, out uint affinity) && affinity == 0,
             "普通截图和屏幕共享继续包含折页窗口");
-        main.TogglePanel(); await Task.Delay(700);
-        check(main.WindowState == WindowState.Minimized && main.GlassMaterial is { Running: false, BufferBytes: 0, CaptureSuspended: true } &&
-            main.GlassBackdropImage.Source is null, "收起时停止采样并释放持有的背景缓冲");
-        main.ShowPanel(); await Task.Delay(800); main.FinishPanelMotion();
-        check(main.GlassMaterial is { HasFrame: true, Running: true }, "重新展开时恢复玻璃背景");
-        ThemePalette.Apply(ThemePalette.Mode, "grape");
-        check(main.GlassMaterial is { Running: false, BufferBytes: 0, CaptureSuspended: true }, "切换其他主题时停止采样并清空背景像素");
-        ThemePalette.Apply(ThemePalette.Mode, "glass");
-        await Task.Delay(900);
-        check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "重新展开及切回玻璃主题复用同一原生采集器");
-        main.GlassMaterial!.ResetDisplay(); await Task.Delay(1000);
-        check(main.GlassMaterial is { HasFrame: true, CaptureInstances: 1 }, "显示区域刷新保留原生采集器并恢复有效背景");
-        main.IsHitTestVisible = false;
-        main.GlassMaterial.EnterFallbackForVerification();
-        main.GlassMaterial.RefreshVisibility();
-        await Task.Delay(350);
-        check(main.GlassMaterial is { Running: false, HasFrame: false, BufferBytes: 0, CaptureInstances: 1 },
-            "玻璃回退后停止定时采集，释放缓冲并保持采集器实例");
-        main.GlassMaterial.ResetDisplay();
-        await Task.Delay(900);
-        check(main.GlassMaterial is { Running: true, HasFrame: true, CaptureInstances: 1 },
-            "显示变化使回退材质恢复采样");
-        board.Content = ReferenceBackdrop(); await Task.Delay(1100);
-        GroupPreviewVerification.Snapshot(main, Path.Combine(root, "glass-material-final.png"));
+
+        lines[0].Fill = Brushes.Gold;
+        await Task.Delay(250);
+        check(PixelDistance(throughGlass[0], ScreenPixels(patch with { Y = patch.Y + 8 }, 1)[0]) > 100,
+            "后方窗口颜色变化直接透过玻璃");
+        main.TogglePanel();
+        await Task.Delay(700);
+        check(main.WindowState == WindowState.Minimized, "直透主题可正常收起");
+        main.ShowPanel();
+        await Task.Delay(800);
+        main.FinishPanelMotion();
+        check(main.WindowState == WindowState.Normal &&
+            PixelDistance(throughGlass[1], ScreenPixels(patch with { Y = patch.Y + 8 }, 2)[1]) <= 8,
+            "展开后保留原生透明与背景细节");
+
+        ThemePalette.Apply("dark", "grape");
+        check(main.Surface.Background is SolidColorBrush { Color.A: 255 }, "切换回纸页主题使用实色");
+        board.Content = ReferenceBackdrop();
         foreach (string mode in new[] { "light", "dark" })
         {
             ThemePalette.Apply(mode, "glass");
-            await Task.Delay(1100);
-            var tint = ((SolidColorBrush)main.GlassBackdropTint.Fill).Color;
-            check(tint.A <= 112, mode + " 玻璃主体保留超过一半的背景色透出");
-            foreach (string key in new[] { "NoteSurfaceBrush" })
-            {
-                var local = ((SolidColorBrush)main.Resources[key]).Color;
-                double alpha = 1 - (1 - tint.A / 255d) * (1 - local.A / 255d);
-                byte channel = mode == "dark" ? (byte)255 : (byte)0;
-                var background = Color.FromRgb((byte)(tint.R * alpha + channel * (1 - alpha)),
-                    (byte)(tint.G * alpha + channel * (1 - alpha)), (byte)(tint.B * alpha + channel * (1 - alpha)));
-                double Luminance(Color color)
-                {
-                    double Linear(byte value) => value / 255d <= .04045 ? value / 255d / 12.92 : Math.Pow((value / 255d + .055) / 1.055, 2.4);
-                    return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
-                }
-                double ink = Luminance(ThemePalette.Brush("TextSecondaryBrush").Color), surface = Luminance(background);
-                check((Math.Max(ink, surface) + .05) / (Math.Min(ink, surface) + .05) >= 4.5,
-                    mode + " / " + key + " 在黑白极端背景上仍保留阅读对比度");
-            }
+            await Task.Delay(250);
+            var tint = ((SolidColorBrush)main.Surface.Background).Color;
+            check(tint.A is > 0 and <= 6, mode + " 晴空玻璃主体只保留鼠标命中所需的低透明度底色");
+            var local = ((SolidColorBrush)main.Resources["NoteSurfaceBrush"]).Color;
+            double tintAlpha = tint.A / 255d, localAlpha = local.A / 255d;
+            byte wallpaper = mode == "dark" ? (byte)255 : (byte)0;
+            byte Composite(byte panel, byte card) => (byte)Math.Round(
+                card * localAlpha + (panel * tintAlpha + wallpaper * (1 - tintAlpha)) * (1 - localAlpha));
+            var background = Color.FromRgb(Composite(tint.R, local.R), Composite(tint.G, local.G), Composite(tint.B, local.B));
+            double ink = Luminance(ThemePalette.Brush("TextSecondaryBrush").Color), surface = Luminance(background);
+            check((Math.Max(ink, surface) + .05) / (Math.Min(ink, surface) + .05) >= 4.5,
+                mode + " 便签在黑白极端背景上仍保留阅读对比度");
             GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-" + mode + ".png"));
         }
-        var scene = new Grid() { Background = Brushes.WhiteSmoke };
-        scene.ColumnDefinitions.Add(new ColumnDefinition());
-        scene.ColumnDefinitions.Add(new ColumnDefinition());
-        var darkPane = new Border { Background = Brushes.DarkSlateGray };
-        Grid.SetColumn(darkPane, 1);
-        scene.Children.Add(darkPane);
-        scene.Children.Add(new TextBlock { Text = "窗口背景\n模拟文字与边界", Margin = new Thickness(100), FontSize = 48, Foreground = Brushes.Black });
-        board.Content = scene;
-        await Task.Delay(1100);
-        GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-busy-dark.png"));
-        main.IsHitTestVisible = true;
 
-        // Identical input with and without the rim: background geometry should
-        // change near the perimeter while the middle and bitmap identity stay put.
-        const int side = 90;
-        var pixels = new byte[side * side * 4];
-        for (int y = 0; y < side; y++)
-            for (int x = 0; x < side; x++)
-            {
-                int offset = (y * side + x) * 4;
-                pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = (byte)(y * 2);
-                pixels[offset + 3] = 255;
-            }
-        var frame = new GlassBackdropFrame();
-        var plain = frame.Create(pixels, side, side, side * 4, 8);
-        var plainPixels = new byte[30 * 30 * 4];
-        plain.CopyPixels(plainPixels, 30 * 4, 0);
-        var rim = frame.Create(pixels, side, side, side * 4, 8, new(0, 0, side, side, 1));
-        var rimPixels = new byte[plainPixels.Length];
-        rim.CopyPixels(rimPixels, 30 * 4, 0);
-        check(ReferenceEquals(plain, rim) && plainPixels[15 * 4] != rimPixels[15 * 4] &&
-            plainPixels[(15 * 30 + 15) * 4] == rimPixels[(15 * 30 + 15) * 4],
-            "边缘折射改变周边背景且保持中心与位图复用");
     }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(byte value) => value / 255d <= .04045 ? value / 255d / 12.92 : Math.Pow((value / 255d + .055) / 1.055, 2.4);
+        return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+    }
+
+    private static int PixelDistance(uint first, uint second)
+    {
+        int blue = Math.Abs((int)(first >> 16 & 255) - (int)(second >> 16 & 255));
+        int green = Math.Abs((int)(first >> 8 & 255) - (int)(second >> 8 & 255));
+        int red = Math.Abs((int)(first & 255) - (int)(second & 255));
+        return Math.Max(blue, Math.Max(green, red));
+    }
+
+    private static uint[] ScreenPixels(ScreenPoint origin, int count)
+    {
+        nint screen = GetDC(0);
+        if (screen == 0) throw new IOException("无法读取验证屏幕");
+        try
+        {
+            var pixels = new uint[count];
+            for (int index = 0; index < pixels.Length; index++)
+            {
+                pixels[index] = GetPixel(screen, origin.X + index, origin.Y);
+                if (pixels[index] == uint.MaxValue) throw new IOException("无法读取验证像素");
+            }
+            return pixels;
+        }
+        finally { ReleaseDC(0, screen); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct ScreenPoint(int X, int Y);
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint context);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(nint context, int x, int y);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(ScreenPoint point);
+
     internal static async Task RunCapture(string root)
     {
         Directory.CreateDirectory(root);

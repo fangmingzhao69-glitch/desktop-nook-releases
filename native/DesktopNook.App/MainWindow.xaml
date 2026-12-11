@@ -9,6 +9,19 @@
  StateChanged="OnStateChanged" Closing="OnClosing" PreviewKeyDown="OnKeyDown" DragOver="OnDragOver"
  DragLeave="OnDragLeave" Drop="OnDrop">
  <Window.Resources>
+  <LinearGradientBrush x:Key="CrystalGlassSheenBrush" StartPoint="0,0" EndPoint="0,1">
+   <GradientStop Color="#28FFFFFF" Offset="0"/>
+   <GradientStop Color="#08FFFFFF" Offset=".18"/>
+   <GradientStop Color="#00FFFFFF" Offset=".5"/>
+   <GradientStop Color="#00FFFFFF" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="ClearSkySheenBrush" StartPoint="0,0" EndPoint="0,1">
+   <GradientStop Color="#2AE4F8FF" Offset="0"/>
+   <GradientStop Color="#07DCF6FF" Offset=".1"/>
+   <GradientStop Color="#00DCF6FF" Offset=".3"/>
+   <GradientStop Color="#00DCF6FF" Offset=".96"/>
+   <GradientStop Color="#12D9F5FF" Offset="1"/>
+  </LinearGradientBrush>
   <!-- Same type as the category tabs, drawn directly on the panel surface. -->
   <Style x:Key="PanelLabelText" TargetType="TextBlock">
    <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
@@ -16,6 +29,7 @@
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
    <Setter Property="SnapsToDevicePixels" Value="True"/>
+   <Setter Property="Effect" Value="{DynamicResource GlassLabelEdge}"/>
   </Style>
   <Style x:Key="PanelFooterButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
@@ -23,6 +37,7 @@
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
    <Setter Property="SnapsToDevicePixels" Value="True"/>
+   <Setter Property="Effect" Value="{DynamicResource GlassLabelEdge}"/>
   </Style>
   <Style x:Key="PanelPinButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="local:UiMotion.Feedback" Value="{x:Null}"/>
@@ -78,20 +93,7 @@
     <Border x:Name="Surface" Width="1080" Height="620" Background="{DynamicResource CanvasBrush}"
      BorderBrush="{DynamicResource FoldEdgeBrush}" BorderThickness="1" CornerRadius="14" SnapsToDevicePixels="True">
      <Grid>
-      <Grid x:Name="GlassBackdropLayer" Visibility="Collapsed" IsHitTestVisible="False">
-       <Image x:Name="GlassBackdropImage" Stretch="Fill" RenderOptions.BitmapScalingMode="LowQuality"/>
-       <Rectangle x:Name="GlassBackdropTint"/>
-      </Grid>
-      <Border x:Name="GlassSheen" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="13" Margin="1">
-       <Border.Background>
-        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-         <GradientStop Color="#28FFFFFF" Offset="0"/>
-         <GradientStop Color="#08FFFFFF" Offset=".18"/>
-         <GradientStop Color="#00FFFFFF" Offset=".5"/>
-         <GradientStop Color="#00FFFFFF" Offset="1"/>
-        </LinearGradientBrush>
-       </Border.Background>
-      </Border>
+      <Border x:Name="GlassSheen" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="13" Margin="1"/>
      <Grid x:Name="SurfaceContent" SizeChanged="OnSurfaceContentSizeChanged">
       <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <Border x:Name="TitleSurface" Background="{DynamicResource FoldTitleBrush}" BorderBrush="{DynamicResource LineBrush}"
@@ -99,7 +101,7 @@
        <DockPanel Margin="20,0,12,0" LastChildFill="False">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
          <Image Source="{DynamicResource FoldMark}" Width="30" Height="30" Margin="0,0,10,0"/>
-         <TextBlock Text="折页" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16" FontWeight="ExtraBold" VerticalAlignment="Center"/>
+         <TextBlock Text="折页" Effect="{DynamicResource GlassLabelEdge}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16" FontWeight="ExtraBold" VerticalAlignment="Center"/>
          <TextBlock x:Name="BrandSubtitle" Text="ZHEYE" FontFamily="Consolas" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="12,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -134,8 +136,8 @@
          <StackPanel Orientation="Horizontal"><Path Data="M8,2 V14 M2,8 H14" Width="16" Height="16" Stroke="{DynamicResource OnPrimaryBrush}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/><TextBlock Text="添加图标" Margin="4,0,0,0"/></StackPanel>
         </Button>
         <StackPanel>
-         <TextBlock Text="桌面收纳" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-         <TextBlock x:Name="TotalCount" FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+         <TextBlock Text="桌面收纳" Effect="{DynamicResource GlassLabelEdge}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+         <TextBlock x:Name="TotalCount" Effect="{DynamicResource GlassLabelEdge}" FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
        </DockPanel>
        <DockPanel Grid.Row="1" Margin="20,0,18,0" VerticalAlignment="Center">

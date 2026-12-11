@@ -71,7 +71,6 @@ public partial class MainWindow
     private IntPtr MotionWindowMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
     {
         if(message is 0x7e or 0x2e0 or 0x1a)TaskbarPlacement.Invalidate();
-        if(message is 0x7e or 0x2e0)_glassMaterial?.ResetDisplay();
         if(message==0x112&&(wParam.ToInt64()&0xfff0)==0xf120&&WindowState==WindowState.Minimized)_presentation.Mask();
         if(message==0x18&&wParam!=IntPtr.Zero&&WindowState==WindowState.Minimized)_presentation.Mask();
         if(message==0x112&&(wParam.ToInt64()&0xfff0)==0xf020&&!_committingHide&&!_allowExit&&UiMotion.Enabled)
@@ -87,7 +86,6 @@ public partial class MainWindow
         void Start(bool animate)
         {
             if (WindowState == WindowState.Minimized) return;
-            _glassMaterial?.RefreshVisibility();
             foreach(var icon in FindVisualChildren<ShellIcon>(Icons)){icon.Resume();icon.PrimeForReveal(this);}
             if(animate)_shutter.Play(true);else _shutter.Stop();
             Opacity=1;

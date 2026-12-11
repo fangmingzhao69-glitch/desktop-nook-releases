@@ -41,14 +41,11 @@ internal static class GlassMemoryVerification
                     var cpu = process.TotalProcessorTime;
                     await Task.Delay(15000); process.Refresh();
                     Sample("idle-15s-after-" + i, (process.TotalProcessorTime - cpu).TotalMilliseconds);
-                    if (main.GlassMaterial is { Running: true } || main.GlassMaterial is { BufferBytes: > 0 } ||
-                        main.GlassMaterial is { CaptureSuspended: false } || main.GlassBackdropImage.Source is not null)
-                        throw new Exception("Hidden panel retained an active capture or pixel buffer");
+                    if (main.WindowState != WindowState.Minimized || !main.ContentParked || main.PanelMotion.BufferedBytes != 0)
+                        throw new Exception("Hidden panel retained its active render target or animation buffer");
                     if (i < cycles) { main.ShowPanel(); await Task.Delay(650); }
                 }
             }
-            if (theme == "glass" && main.GlassMaterial?.CaptureInstances != 1)
-                throw new Exception("Panel did not reuse exactly one capture instance");
             if (LocalUpdater.Hash(Path.Combine(App.Store.DataDirectory, "state.json")) != stateHash)
                 throw new Exception("Synthetic collection metadata changed");
             // Allow startup caches to warm, then bound additional idle growth
@@ -69,8 +66,7 @@ internal static class GlassMemoryVerification
             samples.Add(new { stage, privateBytes = process.PrivateMemorySize64, workingSet = process.WorkingSet64,
                 peakPagedBytes = process.PeakPagedMemorySize64, peakWorkingSetBytes = process.PeakWorkingSet64,
                 managedBytes = GC.GetTotalMemory(false), handles = process.HandleCount,
-                captureInstances = main.GlassMaterial?.CaptureInstances ?? 0, captureBufferBytes = main.GlassMaterial?.BufferBytes ?? 0,
-                captureRunning = main.GlassMaterial?.Running ?? false, captureSuspended = main.GlassMaterial?.CaptureSuspended ?? true,
+                captureInstances = 0, captureBufferBytes = 0, captureRunning = false, captureSuspended = true,
                 animationBufferBytes = main.PanelMotion.BufferedBytes, iconCacheBytes = ShellIntegration.CachedIconBytes,
                 main.ContentParked, idleCpuMs });
             Write();

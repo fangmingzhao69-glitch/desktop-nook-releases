@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
-    <AssemblyName>DesktopNook</AssemblyName><RootNamespace>DesktopNook.App</RootNamespace><Version>0.21.34</Version><Product>DesktopNook</Product><Title>折页</Title><AssemblyTitle>折页</AssemblyTitle><Description>折页 — 常用与灵感，折页之间。</Description>
+    <AssemblyName>DesktopNook</AssemblyName><RootNamespace>DesktopNook.App</RootNamespace><Version>0.21.35</Version><Product>DesktopNook</Product><Title>折页</Title><AssemblyTitle>折页</AssemblyTitle><Description>折页 — 常用与灵感，折页之间。</Description>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon><ApplicationManifest>app.manifest</ApplicationManifest>
     <GiteeMirrorRepository>zfmdx/desktop-nook-releases</GiteeMirrorRepository>
   </PropertyGroup>
@@ -10,7 +10,7 @@
     <DefineConstants Condition="'$(IncludeUiVerification)' == 'true'">$(DefineConstants);NOOK_UI_VERIFICATION</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(IncludeUiVerification)' != 'true'">
-    <Compile Remove="*Verification.cs" />
+    <Compile Remove="*Verification.cs;GlassBackdropCapture.cs;GlassBackdropFrame.cs" />
     <Compile Include="LiveVerification.cs;OnlineUpdateVerification.cs;PayloadVerification.cs;UpdateVerification.cs" />
   </ItemGroup>
   <ItemGroup>
