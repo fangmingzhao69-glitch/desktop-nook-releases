@@ -36,6 +36,8 @@ public partial class MainWindow
         PreviewKeyDown+=(_,_)=>_shutter.InvalidateSnapshot();
         SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(MotionWindowMessage);
         UiMotion.ModeChanged+=OnMotionModeChanged;
+        _standbyTimer.Tick += EnterStandby;
+        Closed += (_, _) => _standbyTimer.Stop();
         _idleRelease.Tick+=(_,_)=>ReleaseIdleResources();
         Closed+=(_,_)=>{_presentation.Dispose();_idleRelease.Stop();UiMotion.ModeChanged-=OnMotionModeChanged;_shutter.Stop();_shutter.ReleaseBuffer();};
         PreviewMouseDown+=(_,e)=>{if(_shutter.Active){FinishPanelMotion();e.Handled=true;}};
@@ -80,6 +82,7 @@ public partial class MainWindow
     internal void FinishPanelMotion(){_hidePending=false;_hideRevision++;_shutter.Stop();if(WindowState==WindowState.Minimized)_presentation.Cancel(true);}
     private void OpenPanelMotion()
     {
+        _standbyTimer.Stop();
         _idleRelease.Stop();EnsurePanelContent();RestoreNotesVisuals();UpdateSizingLayout();UpdateLayout();
         bool continuing = _hidePending && _shutter.Active && Opacity > 0;
         _hidePending=false;_hideRevision++;
@@ -107,6 +110,7 @@ public partial class MainWindow
         // and the HWND used by the taskbar. No working-set manipulation.
         if(_suspendedSource is null&&HwndSource.FromHwnd(new WindowInteropHelper(this).Handle) is HwndSource source&&source.RootVisual is not null)
         {_suspendedSource=source;_suspendedRoot=source.RootVisual;source.RootVisual=null;if(source.CompositionTarget is HwndTarget target){_awakeRenderMode=target.RenderMode;target.RenderMode=RenderMode.SoftwareOnly;}}
+        if (ContentParked) ScheduleStandby();
     }
     internal void BeginHidePanel()
     {

@@ -1,4 +1,7 @@
-param([string]$Executable=(Join-Path $PSScriptRoot '..\artifacts\win-x64\DesktopNook.exe'),[ValidateRange(1,100)][int]$Cycles=10,[string[]]$Variants=@('on-1','off-1','off-2','on-2'),[switch]$ProductionPlacement,[switch]$Software,[ValidateRange(0,200)][int]$NoteCards=0)
+param([string]$Executable=(Join-Path $PSScriptRoot '..\artifacts\win-x64\DesktopNook.exe'),[ValidateRange(1,100)][int]$Cycles=10,[string[]]$Variants=@('on-1','off-1','off-2','on-2'),[switch]$ProductionPlacement,[switch]$Software,[ValidateRange(0,200)][int]$NoteCards=0,
+    [switch]$Standby, [switch]$FastStandby,
+    [ValidateSet('Taskbar','Tray','Launch','Stop')][string]$WakeVia='Taskbar',
+    [ValidateRange(1,86400)][int]$StandbySeconds=60)
 $ErrorActionPreference='Stop'
 Add-Type @"
 using System;using System.Runtime.InteropServices;
@@ -31,8 +34,20 @@ if($NoteCards -gt 0){
         Categories=@(@{Project=@{Id=$project;Name='验证分类'};Records=$records})}
     [IO.File]::WriteAllText((Join-Path $noteData 'notes.json'),($notes|ConvertTo-Json -Depth 8))
 }
+if ($Standby) {
+    $preferences = @{ CloseEndsProcess=$false; MotionMode=$mode; ColorTheme='glass'; PanelStyle='Aperture' }
+    [IO.File]::WriteAllText((Join-Path $data 'preferences.json'), ($preferences | ConvertTo-Json))
+    $appearance = Join-Path $data 'TaskbarAppearance'
+    New-Item -ItemType Directory -Path $appearance | Out-Null
+    $profile = @{ Format=1; Enabled=$true; Style='clear'; Color='#152D42'; Alpha=0; BlurRadius=9; FollowScenes=$false; FloatingLayout=$false }
+    [IO.File]::WriteAllText((Join-Path $appearance 'settings.json'), ($profile | ConvertTo-Json))
+}
 $arguments=@('--sandbox',('"'+$root+'"'),'--autostart');if(-not $ProductionPlacement){$arguments+='--keep-open-verification'}
 if($Software){$arguments+='--software-rendering'}
+if ($Standby) {
+    $arguments += '--standby-test'
+    if ($FastStandby) { $arguments += '--fast-standby' }
+}
 $p=Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
 try{
 $null=$p.WaitForInputIdle(15000);Start-Sleep -Seconds 3;$p.Refresh();$h=$p.MainWindowHandle
@@ -43,7 +58,61 @@ $samples+=Sample 'startup-minimized'
 foreach($n in 1..$Cycles){[AuditWindow]::SendMessage($h,0x112,[IntPtr]0xf020,[IntPtr]::Zero)|Out-Null;Start-Sleep -Milliseconds 650;[AuditWindow]::ShowWindowAsync($h,9)|Out-Null;Start-Sleep -Milliseconds 650}
 $samples+=Sample ('after-'+$Cycles+'-cycles-open')
 [AuditWindow]::SendMessage($h,0x112,[IntPtr]0xf020,[IntPtr]::Zero)|Out-Null;Start-Sleep -Seconds 3;$samples+=Sample 'idle-minimized-3s';Start-Sleep -Seconds 3;$samples+=Sample 'idle-minimized-6s'
-Start-Sleep -Seconds 9;$samples+=Sample 'idle-minimized-15s'
+if ($Standby) {
+    $old = $p
+    $indexBefore = (Get-FileHash -LiteralPath (Join-Path $data 'state.json')).Hash
+    $notesPath = Join-Path $data 'Notes\notes.json'
+    if ($NoteCards) { $notesBefore = (Get-FileHash -LiteralPath $notesPath).Hash }
+    if (!$old.WaitForExit(115000)) { throw 'The warm UI did not yield to standby.' }
+    $deadline = [datetime]::UtcNow.AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 250
+        $identity = Get-Content -LiteralPath (Join-Path $root 'instance.pid') -ErrorAction SilentlyContinue
+    } until (($identity.Count -ge 2 -and $identity[0] -ne $old.Id) -or [datetime]::UtcNow -gt $deadline)
+    $p = Get-Process -Id ([int]$identity[0])
+    if ($p.Path -ne $exe -or $p.Id -eq $old.Id) { throw 'Unexpected standby owner.' }
+    Start-Sleep -Seconds 3
+    $p.Refresh()
+    $h = $p.MainWindowHandle
+    if (!$h -or ![AuditWindow]::IsIconic($h)) { throw 'Standby window missing or visible.' }
+    if (!($p.Modules | Where-Object ModuleName -eq 'QingxiaTaskbarCore.dll')) { throw 'Isolated taskbar worker missing.' }
+    $held = 0
+    do {
+        $sample = Sample "standby-${held}s"
+        $samples += $sample
+        if ($sample.privateWorkingSet -ge 50000000 -or $sample.private -ge 50000000) {
+            $sample | ConvertTo-Json
+            throw 'Standby exceeded the 50 MB budget.'
+        }
+        if ($held -eq $StandbySeconds) { break }
+        $delay = [Math]::Min(10, $StandbySeconds - $held)
+        Start-Sleep -Seconds $delay
+        $held += $delay
+    } while ($true)
+    switch ($WakeVia) {
+        'Taskbar' { [void][AuditWindow]::ShowWindowAsync($h,9) }
+        'Tray' { [void][AuditWindow]::SendMessage($h,0x804a,[IntPtr]::Zero,[IntPtr]0x10400) }
+        'Launch' {
+            $again = Start-Process -FilePath $exe -ArgumentList @('--sandbox',('"'+$root+'"')) -WindowStyle Hidden -PassThru
+            if (!$again.WaitForExit(7000)) { throw 'Duplicate launch did not exit.' }
+        }
+    }
+    if ($WakeVia -ne 'Stop') {
+        Start-Sleep -Seconds 4
+        $p.Refresh()
+        if (!$p.MainWindowHandle -or $p.MainWindowHandle -eq $h -or [AuditWindow]::IsIconic($p.MainWindowHandle)) {
+            throw "Standby wake failed via $WakeVia."
+        }
+        $samples += Sample "resumed-$WakeVia"
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $data 'state.json')).Hash -ne $indexBefore -or
+        ($NoteCards -and (Get-FileHash -LiteralPath $notesPath).Hash -ne $notesBefore)) {
+        throw 'Collection or note data changed during standby.'
+    }
+} else {
+    Start-Sleep -Seconds 9
+    $samples+=Sample 'idle-minimized-15s'
+}
 $row=[pscustomobject]@{variant=$variant;cycles=$Cycles;items=58;categories=7;notes=$NoteCards;samples=$samples};$results+=$row;$row|ConvertTo-Json -Depth 7
 [IO.File]::WriteAllText((Join-Path $base 'results.json'),($results|ConvertTo-Json -Depth 7))
 }finally{$stop=Start-Process -FilePath $exe -ArgumentList @('--sandbox',('"'+$root+'"'),'--maintenance=stop') -WindowStyle Hidden -PassThru;$stop.WaitForExit();if($stop.ExitCode -ne 0){throw 'Sandbox stop failed'}}

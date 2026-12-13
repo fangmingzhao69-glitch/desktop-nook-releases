@@ -10,6 +10,7 @@ public partial class MainWindow
 
     private void InitializeTaskbarAppearance()
     {
+        _taskbarAppearance = StandbyHost.TakeAppearance();
         if (App.IsSandbox) return;
         SessionEndingCancelEventHandler ending = (_, args) =>
         {
@@ -17,7 +18,7 @@ public partial class MainWindow
         };
         Application.Current.SessionEnding += ending;
         Closed += (_, _) => Application.Current.SessionEnding -= ending;
-        _ = RestoreSavedTaskbarAppearanceAsync();
+        if (_taskbarAppearance is null) _ = RestoreSavedTaskbarAppearanceAsync();
     }
 
     internal bool StartingTaskbarAppearance => _startingTaskbarAppearance;

@@ -46,14 +46,28 @@ public partial class MainWindow : Window
 
     internal MainWindow(bool deferNoteVisuals)
     {
+        _activeCategory = StandbyHost.Category;
         InitializeComponent();InitializePanelMotion();InitializeNotes(deferNoteVisuals);InitializeSizing();Activated+=(_,_)=>{Place();if(IsLoaded&&!App.IsSandbox&&DateTime.UtcNow-_lastUpdateCheck>TimeSpan.FromMinutes(15))_=CheckOnlineUpdateAsync(false);};
         SourceInitialized+=(_,_)=>{UiMotion.PrepareWindow(this);_presentation.Mask();};
         UpdatePinButton();
         _updateTimer.Tick+=(_,_)=>_=CheckOnlineUpdateAsync(false);
         Closed+=(_,_)=>_updateTimer.Stop();
         Render();
+        if (StandbyHost.Offset > 0) IconsScroll.ScrollToVerticalOffset(StandbyHost.Offset);
+        if (StandbyHost.Resuming && !StandbyHost.StartMinimized)
+        {
+            _restoringStandby = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                _restoringStandby = false;
+                if (WindowState != WindowState.Normal || _allowExit) return;
+                Activate();
+                if (StandbyHost.OpenSettingsOnWake) OpenSettings();
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
     }
     private bool _loadedOnce;
+    private bool _restoringStandby;
     private void OnSurfaceContentSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (sender is not FrameworkElement content || e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
@@ -67,7 +81,9 @@ public partial class MainWindow : Window
     private void OnLoaded(object sender,RoutedEventArgs e)
     {
         if(_loadedOnce){if(WindowState==WindowState.Normal){Place();int revision=_hideRevision;Dispatcher.BeginInvoke(()=>{if(WindowState==WindowState.Normal&&revision==_hideRevision)OpenPanelMotion();},System.Windows.Threading.DispatcherPriority.Loaded);if(!App.IsSandbox&&DateTime.UtcNow-_lastUpdateCheck>TimeSpan.FromMinutes(15))_=CheckOnlineUpdateAsync(false);}return;}
-        _loadedOnce=true;PanelVisualStyle.Apply(this);TaskbarPlacement.EnableToggle(this);Place();if(WindowState==WindowState.Normal)OpenPanelMotion();if(Store.RecoveryMessages.Count>0)SetStatus(Store.RecoveryMessages.Last());if(!App.IsSandbox){_updateTimer.Start();_=CheckOnlineUpdateAsync(false);InitializeTaskbarAppearance();}
+        if (WindowState == WindowState.Minimized) ScheduleIdleRelease();
+        _loadedOnce=true;PanelVisualStyle.Apply(this);TaskbarPlacement.EnableToggle(this);Place();if(WindowState==WindowState.Normal)OpenPanelMotion();if(Store.RecoveryMessages.Count>0)SetStatus(Store.RecoveryMessages.Last());if(!App.IsSandbox){_updateTimer.Start();_=CheckOnlineUpdateAsync(false);}
+        InitializeTaskbarAppearance();
     }
     internal void SetAvailableRelease(OnlineRelease? release)
     {
@@ -117,7 +133,7 @@ public partial class MainWindow : Window
     private void OnStateChanged(object? sender,EventArgs e) { if(WindowState!=WindowState.Minimized){Place();if(IsLoaded||ContentParked)OpenPanelMotion();}else {FinishPanelMotion();UiMotion.CancelAll();ScheduleIdleRelease();} }
     private void OnDeactivated(object? sender,EventArgs e)
     {
-        if(_panelPinned||HoldVisibleForMotionProbe||TaskbarPlacement.PointerOverButton()||_tray?.PointerOverIcon()==true)return;
+        if(_restoringStandby||_panelPinned||HoldVisibleForMotionProbe||TaskbarPlacement.PointerOverButton()||_tray?.PointerOverIcon()==true)return;
         Dispatcher.BeginInvoke(()=>{if(!_panelPinned&&!HoldVisibleForMotionProbe&&!KeepOpenForVerification&&!IsActive&&_interactions==0&&!_dragging&&_menus==0&&WindowState!=WindowState.Minimized)BeginHidePanel();},System.Windows.Threading.DispatcherPriority.Background);
     }
     private void OnPinButton(object sender, RoutedEventArgs e)

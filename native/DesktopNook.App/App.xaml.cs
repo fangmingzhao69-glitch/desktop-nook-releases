@@ -32,12 +32,6 @@ public partial class App : Application
                 Shutdown(int.TryParse(host, out int owner) && owner > 0 ? NativeTaskbarInfoBall.RunAssistant(owner) : 64);
                 return;
             }
-            if (e.Args is ["--watch-native-taskbar-shape", string guardKey, string guardPid, string guardStart])
-            {
-                Shutdown(int.TryParse(guardPid, out int pid) && long.TryParse(guardStart, out long creationTime)
-                    ? NativeTaskbarShape.RunGuard(guardKey, pid, creationTime) : 64);
-                return;
-            }
             ThemePalette.Apply("light");
             var game=Array.IndexOf(e.Args,"--icon-billiards");
             if(game>=0)
@@ -140,7 +134,7 @@ public partial class App : Application
                 File.WriteAllText(Path.Combine(Path.GetFullPath(e.Args[markerIndex+1]),"shortcut-launched.txt"),"DesktopNook shortcut launch verified");Shutdown();return;
             }
 #endif
-            ShellIntegration.SetAppId("DesktopNook.DesktopNook");
+            if (!StandbyHost.Resuming || e.Args.Contains("--sandbox")) ShellIntegration.SetAppId("DesktopNook.DesktopNook");
             var payloadIndex=Array.IndexOf(e.Args,"--verify-payloads");if(payloadIndex>=0){Shutdown(PayloadVerification.Run(Path.GetFullPath(e.Args[payloadIndex+1])));return;}
             var liveIndex=Array.IndexOf(e.Args,"--live-verify");
             if(liveIndex>=0){var result=LiveVerification.Run(Path.GetFullPath(e.Args[liveIndex+1]));Shutdown(result);return;}
@@ -157,7 +151,9 @@ public partial class App : Application
             if(IsSandbox)Options=new StartupOptions(@"Software\DesktopNook\Sandbox\"+signature+@"\Run",@"Software\DesktopNook\Sandbox\"+signature+@"\Settings",Path.Combine(dataDirectory,"preferences.json"));
             else Options=new StartupOptions(preferencesPath:Path.Combine(root,"preferences.json"),fileOnly:true);
             if(maintenance){Shutdown(Maintenance.Run(e.Args,root,signature,IsSandbox));return;}
-            _mutex = new Mutex(true, "Local\\DesktopNook-" + signature, out _ownsMutex);
+            _mutex = StandbyHost.TakeOwnership();
+            _ownsMutex = _mutex is not null;
+            _mutex ??= new Mutex(true, "Local\\DesktopNook-" + signature, out _ownsMutex);
             _activate = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DesktopNook-Activate-" + signature);
             if (!_ownsMutex) { if(!e.Args.Contains("--autostart"))_activate.Set(); Shutdown(); return; }
             var desktops = IsSandbox ? new[] { Path.Combine(root, "Desktop") } : new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) };
@@ -178,21 +174,23 @@ public partial class App : Application
                 }
                 if(plan.CloseEndsProcess is bool closing&&Options.CloseEndsProcess!=closing)throw new IOException("更新前后关闭偏好不一致，已停止启动并保留记录。");
             }
-            Options.PersistForUpdate();
+            if (!StandbyHost.Resuming) Options.PersistForUpdate();
             Store = new NookStore(dataDirectory, desktops, Recycle,storeAllPayloads:!IsSandbox||File.Exists(Path.Combine(dataDirectory,"storage.json")));
             UiMotion.Configure(Options.MotionMode);
             ThemePalette.Apply(Options.ThemeMode, Options.ColorTheme);
             PanelVisualStyle.Select(Options.VisualStyle);
             ThemePalette.Watch(this);
-            var window = new MainWindow(deferNoteVisuals: e.Args.Contains("--autostart")); MainWindow = window;
-            bool showTray = !IsSandbox;
+            bool startMinimized = e.Args.Contains("--autostart") || StandbyHost.StartMinimized;
+            var window = new MainWindow(deferNoteVisuals: startMinimized);
+            MainWindow = window;
+            bool showTray = !IsSandbox || e.Args.Contains("--standby-test");
 #if NOOK_UI_VERIFICATION
             showTray |= IsSandbox && e.Args.Contains("--tray-self-test");
 #endif
             if (showTray) window.InitializeTray(IsSandbox ? root : null);
             if (!IsSandbox || showTray)
                 window.SourceInitialized += (_, _) => window.ApplyShellTheme(initialize: true);
-            if(!IsSandbox)Dispatcher.BeginInvoke(() =>
+            if(!IsSandbox && !StandbyHost.Resuming)Dispatcher.BeginInvoke(() =>
             {
                 try
                 {
@@ -206,15 +204,16 @@ public partial class App : Application
                 catch (Exception) { window.SetStatus("入口图标刷新未完成，可在设置中刷新程序入口。"); }
             }, resumeIndex >= 0 ? System.Windows.Threading.DispatcherPriority.Loaded : System.Windows.Threading.DispatcherPriority.ContextIdle);
             window.KeepOpenForVerification=IsSandbox&&e.Args.Contains("--keep-open-verification");
-            if(e.Args.Contains("--autostart")){window.ShowActivated=false;window.WindowState=WindowState.Minimized;}
+            if (startMinimized) { window.ShowActivated = false; window.WindowState = WindowState.Minimized; }
             window.Show();
+            StandbyHost.PanelReady();
             File.WriteAllLines(Path.Combine(root,"instance.pid"),[Environment.ProcessId.ToString(),Environment.ProcessPath??""]);
             _stop=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\DesktopNook-Stop-"+signature);
             _stopRegistration = ThreadPool.RegisterWaitForSingleObject(_stop, (_, _) =>
             {
                 if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(window.QuitForMaintenance);
             }, null, Timeout.Infinite, false);
-            if(!e.Args.Contains("--autostart"))_activate.WaitOne(0);
+            if (!startMinimized) _activate.WaitOne(0);
             _activateRegistration = ThreadPool.RegisterWaitForSingleObject(_activate, (_, _) =>
             {
                 if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(window.TogglePanel);

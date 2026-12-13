@@ -57,7 +57,8 @@ internal sealed class NotificationAreaIcon : IDisposable
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessage(IntPtr window, int msg, IntPtr wParam, IntPtr lParam);
 
-    private readonly HwndSource _source;
+    private readonly HwndSource? _source;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly Func<bool> _panelShown, _canAct;
     private readonly Action _toggle, _settings, _exit;
     private readonly int _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
@@ -68,8 +69,16 @@ internal sealed class NotificationAreaIcon : IDisposable
 
     internal NotificationAreaIcon(HwndSource source, string? sandbox, Func<bool> panelShown, Func<bool> canAct,
         Action toggle, Action settings, Action exit)
+        : this(source.Handle, sandbox, panelShown, canAct, toggle, settings, exit)
     {
         _source = source;
+        source.AddHook(WndProc);
+        source.Disposed += OnSourceDisposed;
+    }
+
+    internal NotificationAreaIcon(nint handle, string? sandbox, Func<bool> panelShown, Func<bool> canAct,
+        Action toggle, Action settings, Action exit)
+    {
         _panelShown = panelShown;
         _canAct = canAct;
         _toggle = toggle;
@@ -81,15 +90,13 @@ internal sealed class NotificationAreaIcon : IDisposable
         var identity = "DesktopNook.NotificationArea|" + path.ToUpperInvariant() + "|" + sandbox?.ToUpperInvariant();
         _data = new IconData
         {
-            Size = (uint)Marshal.SizeOf<IconData>(), Window = source.Handle, Id = IconId,
+            Size = (uint)Marshal.SizeOf<IconData>(), Window = handle, Id = IconId,
             Flags = NotifyMessage | NotifyIcon | NotifyTip | NotifyGuid | ShowTip, CallbackMessage = Callback,
             Icon = icon, Tip = sandbox is null ? "折页" : "折页 · 隔离验证", Info = "", InfoTitle = "",
             Guid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16))
         };
 
         if (icon == IntPtr.Zero) return;
-        source.AddHook(WndProc);
-        source.Disposed += OnSourceDisposed;
         _retry.Tick += (_, _) => RegisterIcon();
         RegisterIcon();
     }
@@ -108,13 +115,13 @@ internal sealed class NotificationAreaIcon : IDisposable
         else _retry.Stop();
     }
 
-    private IntPtr WndProc(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    internal IntPtr WndProc(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (_disposed) return IntPtr.Zero;
         if (_taskbarCreated != 0 && message == _taskbarCreated)
         {
             _attempts = 0;
-            _source.Dispatcher.BeginInvoke(RegisterIcon);
+            _dispatcher.BeginInvoke(RegisterIcon);
         }
         if (message != Callback || !_registered) return IntPtr.Zero;
 
@@ -124,9 +131,9 @@ internal sealed class NotificationAreaIcon : IDisposable
         handled = true;
         int action = packed & 0xffff;
         if (action is Select or KeySelect || (!_modern && action == LeftButtonUp))
-            _source.Dispatcher.BeginInvoke(() => Invoke(Toggle));
+            _dispatcher.BeginInvoke(() => Invoke(Toggle));
         else if (action == ContextMenu || (!_modern && action == RightButtonUp))
-            _source.Dispatcher.BeginInvoke(ShowMenu);
+            _dispatcher.BeginInvoke(ShowMenu);
         return IntPtr.Zero;
     }
 
@@ -212,12 +219,12 @@ internal sealed class NotificationAreaIcon : IDisposable
         _retry.Stop();
         if (_registered) Shell_NotifyIconW(Delete, ref _data);
         _registered = false;
-        if (_data.Icon != IntPtr.Zero)
+        if (_source is not null)
         {
             _source.Disposed -= OnSourceDisposed;
             if (!_source.IsDisposed) _source.RemoveHook(WndProc);
-            DestroyIcon(_data.Icon);
         }
+        if (_data.Icon != IntPtr.Zero) DestroyIcon(_data.Icon);
     }
 
 #if NOOK_UI_VERIFICATION

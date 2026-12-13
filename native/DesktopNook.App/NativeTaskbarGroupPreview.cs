@@ -134,6 +134,13 @@ internal sealed class NativeTaskbarGroupPreview : IDisposable
                 !button.Contains(new Point(pointer.X, pointer.Y))) { Diagnostic = "stale"; return; }
             // An available native flyout keeps all its normal Windows behavior.
             if (NativePreviewVisible(taskbar, button)) { Diagnostic = "native-visible"; return; }
+            if (Application.Current is null)
+            {
+                await StandbyHost.EnsurePreviewRuntimeAsync();
+                if (Application.Current is null || revision != _revision || !_bars.ContainsKey(taskbar) ||
+                    !GetCursorPos(out pointer) || !button.Contains(new Point(pointer.X, pointer.Y)) ||
+                    NativePreviewVisible(taskbar, button)) return;
+            }
             Show(taskbar, button, id, windows, hover);
         }
         catch (Exception error) when (error is TimeoutException or Win32Exception or COMException or InvalidOperationException) { Diagnostic = error.ToString(); }
