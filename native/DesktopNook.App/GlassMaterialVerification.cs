@@ -87,8 +87,10 @@ internal static class GlassMaterialVerification
         var throughGlass = ScreenPixels(patch with { Y = patch.Y + 8 }, bare.Length);
         check(bare.Zip(bare.Skip(1), PixelDistance).All(delta => delta >= 100),
             "校验背景含有相邻高反差的一像素细线");
-        check(bare.Zip(throughGlass, PixelDistance).All(delta => delta <= 8),
-            "通过折页中心逐像素看到后方细线，间隔与对比度保持");
+        var panelTint = ((SolidColorBrush)main.Surface.Background).Color;
+        check(bare.Select(pixel => BlendPixel(pixel, panelTint)).Zip(throughGlass, PixelDistance).All(delta => delta <= 4) &&
+            throughGlass.Zip(throughGlass.Skip(1), PixelDistance).All(delta => delta >= 60),
+            "逐像素校验背景透色，保留一像素细线的清晰边界");
         GroupPreviewVerification.Snapshot(main, Path.Combine(root, "detail-through-glass.png"));
 
         nint handle = new WindowInteropHelper(main).Handle;
@@ -100,8 +102,9 @@ internal static class GlassMaterialVerification
 
         lines[0].Fill = Brushes.Gold;
         await Task.Delay(250);
-        check(PixelDistance(throughGlass[0], ScreenPixels(patch with { Y = patch.Y + 8 }, 1)[0]) > 100,
-            "后方窗口颜色变化直接透过玻璃");
+        var changed = ScreenPixels(patch with { Y = patch.Y + 8 }, 1)[0];
+        check(PixelDistance(throughGlass[0], changed) > 60 &&
+            PixelDistance(BlendPixel(0x00d7ff, panelTint), changed) <= 4, "后方窗口颜色变化直接透过玻璃");
         main.TogglePanel();
         await Task.Delay(700);
         check(main.WindowState == WindowState.Minimized, "直透主题可正常收起");
@@ -119,7 +122,7 @@ internal static class GlassMaterialVerification
         {
             ThemePalette.Apply(mode, "glass");
             await Task.Delay(250);
-            check(main.TitleSurface.Background is SolidColorBrush { Color.A: > 0 and <= 32 } &&
+            check(main.TitleSurface.Background is SolidColorBrush { Color.A: >= 100 and <= 145 } &&
                 ReferenceEquals(main.TitleSurface.Background, main.GlassFooterSurface.Background) &&
                 ReferenceEquals(main.TitleSurface.BorderBrush, main.GlassFooterSurface.BorderBrush),
                 mode + " 顶栏和底栏共用透明底色及分隔线");
@@ -127,10 +130,21 @@ internal static class GlassMaterialVerification
                 ReferenceEquals(main.Summary.Effect, main.BrandSubtitle.Effect),
                 mode + " 小字采用半粗字重，顶栏和底栏共享局部字边效果");
             var tint = ((SolidColorBrush)main.Surface.Background).Color;
-            check(tint.A is > 0 and <= 6, mode + " 晴空玻璃主体只保留鼠标命中所需的低透明度底色");
+            check(tint.A is > 0 and <= 168, mode + " 晴空玻璃主体保留至少三分之一的背景透色");
+            var bar = ((SolidColorBrush)main.TitleSurface.Background).Color;
+            double barTransmission = (1 - tint.A / 255d) * (1 - bar.A / 255d);
+            check(barTransmission is >= .15 and <= .22, mode + " 顶栏和底栏透色控制在 15% 至 22%");
             var local = ((SolidColorBrush)main.Resources["NoteSurfaceBrush"]).Color;
             double tintAlpha = tint.A / 255d, localAlpha = local.A / 255d;
             byte wallpaper = mode == "dark" ? (byte)255 : (byte)0;
+            byte Extreme(byte channel) => (byte)Math.Round(channel * tintAlpha + wallpaper * (1 - tintAlpha));
+            double baseLight = Luminance(Color.FromRgb(Extreme(tint.R), Extreme(tint.G), Extreme(tint.B)));
+            foreach (string key in new[] { "TextPrimaryBrush", "TextSecondaryBrush" })
+            {
+                double text = Luminance(ThemePalette.Brush(key).Color);
+                check((Math.Max(text, baseLight) + .05) / (Math.Min(text, baseLight) + .05) >= 4.5,
+                    mode + " " + key + " 在最不利背景上与面板底色的对比度至少为 4.5:1");
+            }
             byte Composite(byte panel, byte card) => (byte)Math.Round(
                 card * localAlpha + (panel * tintAlpha + wallpaper * (1 - tintAlpha)) * (1 - localAlpha));
             var background = Color.FromRgb(Composite(tint.R, local.R), Composite(tint.G, local.G), Composite(tint.B, local.B));
@@ -140,6 +154,35 @@ internal static class GlassMaterialVerification
             GroupPreviewVerification.Snapshot(main, Path.Combine(root, "clear-material-" + mode + ".png"));
         }
 
+        var page = new Grid();
+        page.ColumnDefinitions.Add(new ColumnDefinition());
+        page.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int column = 0; column < 2; column++)
+        {
+            var paragraph = new TextBlock
+            {
+                Text = string.Join("\n", Enumerable.Repeat("项目进度    设计方案    会议记录    12 月工作安排    阅读清单    待办事项", 48)),
+                Background = column == 0 ? Brushes.White : Brushes.Black,
+                Foreground = column == 0 ? Brushes.Black : Brushes.White,
+                FontSize = 14, LineHeight = 23, Padding = new Thickness(14)
+            };
+            Grid.SetColumn(paragraph, column);
+            page.Children.Add(paragraph);
+        }
+        board.Content = page;
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            ThemePalette.Apply(mode, "glass");
+            await Task.Delay(350);
+            GroupPreviewVerification.Snapshot(main, Path.Combine(root, "reading-" + mode + ".png"));
+        }
+    }
+
+    private static uint BlendPixel(uint original, Color tint)
+    {
+        uint Channel(int shift, byte color) => (uint)Math.Round(
+            (((original >> shift) & 255) * (255 - tint.A) + color * tint.A) / 255d);
+        return Channel(0, tint.R) | Channel(8, tint.G) << 8 | Channel(16, tint.B) << 16;
     }
 
     private static double Luminance(Color color)

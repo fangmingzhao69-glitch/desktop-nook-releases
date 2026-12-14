@@ -27,15 +27,18 @@ internal static class PanelVisualStyle
         // Clear that accent for crystal glass and keep the real alpha surface.
         bool materialReady = SetBlur(new WindowInteropHelper(main).Handle, !paper && !crystal, glass);
         if (crystal) materialReady = true;
-        // Unsupported composition keeps the readable opaque surface.
-        // Leave a little alpha for the layered window to receive clicks on empty space.
-        byte surfaceAlpha = glassTheme ? ThemePalette.IsDark ? (byte)3 : (byte)6 : crystal ? (byte)150 : glass ? (byte)170 : (byte)226;
+        // Preserve 4.5:1 contrast for small labels even over the opposite
+        // extreme of the desktop, with the remaining light transmitted directly.
+        byte surfaceAlpha = crystal ? (byte)150 : glass ? (byte)170 : (byte)226;
+        var panelColor = glassTheme
+            ? ThemePalette.IsDark ? Color.FromArgb(160, 7, 21, 33) : Color.FromArgb(158, 250, 253, 255)
+            : Color.FromArgb(!paper && materialReady ? surfaceAlpha : (byte)255, canvas.R, canvas.G, canvas.B);
         byte titleAlpha = glass && materialReady ? (byte)130 : (byte)255;
         var titleBrush = glassTheme
-            ? new SolidColorBrush(Color.FromArgb(22, canvas.R, canvas.G, canvas.B))
+            ? new SolidColorBrush(Color.FromArgb(124, panelColor.R, panelColor.G, panelColor.B))
             : new SolidColorBrush(Color.FromArgb(titleAlpha, title.R, title.G, title.B));
         titleBrush.Freeze();
-        main.ApplyPanelSurface(new SolidColorBrush(Color.FromArgb(!paper && materialReady ? surfaceAlpha : (byte)255, canvas.R, canvas.G, canvas.B)),
+        main.ApplyPanelSurface(new SolidColorBrush(panelColor),
             titleBrush, paper ? 1 : glass ? 0 : .32,
             paper ? 1 : glass ? 0 : .38);
         main.ApplyGlassDetails(crystal && materialReady);
@@ -97,9 +100,8 @@ public partial class MainWindow
             var labelEdge = new DropShadowEffect
             {
                 Color = dark ? Color.FromRgb(6, 19, 33) : Color.FromRgb(239, 250, 255),
-                BlurRadius = 2,
-                ShadowDepth = 1,
-                Direction = 270,
+                BlurRadius = 3,
+                ShadowDepth = 0,
                 Opacity = 1,
                 RenderingBias = RenderingBias.Performance
             };
@@ -113,7 +115,7 @@ public partial class MainWindow
         }
 
         Resources["NoteSurfaceBrush"] = clearGlass
-            ? dark ? new SolidColorBrush(Color.FromArgb(180, 12, 29, 46)) : Tint("CanvasBrush", 185)
+            ? dark ? new SolidColorBrush(Color.FromArgb(210, 12, 29, 46)) : Tint("CanvasBrush", 215)
             : enabled ? Tint("SurfaceBrush", 210) : ThemePalette.Brush("SurfaceBrush");
         Resources["NoteBorderBrush"] = clearGlass
             ? new LinearGradientBrush(new GradientStopCollection
@@ -128,11 +130,11 @@ public partial class MainWindow
         if (clearGlass)
         {
             var color = ThemePalette.Brush("CanvasBrush").Color;
-            byte alpha = dark ? (byte)72 : (byte)103;
+            const byte alpha = 117;
             var fade = new LinearGradientBrush(new GradientStopCollection
             {
                 new(Color.FromArgb(alpha, color.R, color.G, color.B), 0),
-                new(Color.FromArgb(alpha, color.R, color.G, color.B), .32),
+                new(Color.FromArgb(alpha, color.R, color.G, color.B), .68),
                 new(Color.FromArgb(0, color.R, color.G, color.B), 1)
             }, new Point(0, 0), new Point(0, 137)) { MappingMode = BrushMappingMode.Absolute };
             fade.Freeze();
@@ -143,11 +145,11 @@ public partial class MainWindow
         if (clearGlass)
         {
             var color = ThemePalette.Brush("CanvasBrush").Color;
-            byte opacity = dark ? (byte)73 : (byte)104;
+            const byte opacity = 124;
             var reading = new LinearGradientBrush(new GradientStopCollection
             {
                 new(Color.FromArgb(opacity, color.R, color.G, color.B), 0),
-                new(Color.FromArgb(opacity, color.R, color.G, color.B), .34),
+                new(Color.FromArgb(opacity, color.R, color.G, color.B), .77),
                 new(Color.FromArgb(0, color.R, color.G, color.B), 1)
             }, new Point(0, 0), new Point(0, 238)) { MappingMode = BrushMappingMode.Absolute };
             reading.Freeze();
