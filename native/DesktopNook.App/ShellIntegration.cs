@@ -117,16 +117,7 @@ internal static class ShellIntegration
         }
         return AppIcon;
     }
-    public static void Launch(NookStore store,NookItem item)
-    {
-        if(item.Kind == "recycle-bin") Process.Start(new ProcessStartInfo("explorer.exe","shell:::" + WindowsRecycleBin.RecycleId){UseShellExecute=true});
-        else
-        {
-            var path = store.ManagedPath(item);
-            if(!File.Exists(path)&&!Directory.Exists(path)) throw new FileNotFoundException("托管项目不存在，请打开数据目录检查备份。",path);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute=true, WorkingDirectory=Path.GetDirectoryName(item.OriginalPath)! });
-        }
-    }
+    public static void Launch(NookStore store,NookItem item) => ItemLauncher.Launch(store, item);
     private static string ClassName(IntPtr window) { var text = new StringBuilder(256); GetClassName(window,text,text.Capacity); return text.ToString(); }
     public static bool IsDesktopUnderCursor()
     {

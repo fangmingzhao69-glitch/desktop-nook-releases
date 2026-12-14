@@ -98,6 +98,15 @@ internal sealed class PanelPresentation(Window owner) : IDisposable
             int value = 0; DwmSetWindowAttribute(new WindowInteropHelper(owner).Handle, 13, ref value, 4);
             _cloaked = false;
         }
+        if (unmask && owner is MainWindow main && StandbyHost.Resuming)
+        {
+            StandbyHost.FinishReplacement();
+            if (StandbyHost.Input is { } input && owner.WindowState == WindowState.Normal)
+            {
+                StandbyHost.Input = null;
+                main.Dispatcher.BeginInvoke(() => main.ResumePanelInput(input), DispatcherPriority.Input);
+            }
+        }
     }
     public void Dispose() { Cancel(true); _timeout.Tick -= TimedOut; _disposed = true; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }

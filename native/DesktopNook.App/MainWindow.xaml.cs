@@ -62,7 +62,12 @@ public partial class MainWindow : Window
                 _restoringStandby = false;
                 if (WindowState != WindowState.Normal || _allowExit) return;
                 Activate();
-                if (StandbyHost.OpenSettingsOnWake) OpenSettings();
+                if (StandbyHost.LaunchFailure is { } error)
+                {
+                    StandbyHost.LaunchFailure = null;
+                    ShowFailure(error);
+                }
+                else if (StandbyHost.OpenSettingsOnWake) OpenSettings();
             }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
     }
@@ -81,7 +86,16 @@ public partial class MainWindow : Window
     private void OnLoaded(object sender,RoutedEventArgs e)
     {
         if(_loadedOnce){if(WindowState==WindowState.Normal){Place();int revision=_hideRevision;Dispatcher.BeginInvoke(()=>{if(WindowState==WindowState.Normal&&revision==_hideRevision)OpenPanelMotion();},System.Windows.Threading.DispatcherPriority.Loaded);if(!App.IsSandbox&&DateTime.UtcNow-_lastUpdateCheck>TimeSpan.FromMinutes(15))_=CheckOnlineUpdateAsync(false);}return;}
-        if (WindowState == WindowState.Minimized) ScheduleIdleRelease();
+        if (WindowState == WindowState.Minimized)
+        {
+            ScheduleIdleRelease();
+            Dispatcher.BeginInvoke(async () =>
+            {
+                if (WindowState != WindowState.Minimized || ContentParked || !CanCacheLauncher) return;
+                await TaskbarPlacement.FindAsync();
+                if (WindowState == WindowState.Minimized && !ContentParked) PrepareInitialLauncher();
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
         _loadedOnce=true;PanelVisualStyle.Apply(this);TaskbarPlacement.EnableToggle(this);Place();if(WindowState==WindowState.Normal)OpenPanelMotion();if(Store.RecoveryMessages.Count>0)SetStatus(Store.RecoveryMessages.Last());if(!App.IsSandbox){_updateTimer.Start();_=CheckOnlineUpdateAsync(false);}
         InitializeTaskbarAppearance();
     }
@@ -491,6 +505,10 @@ public partial class MainWindow : Window
     {
         if(_dragging || e.LeftButton!=MouseButtonState.Pressed || sender is not Button button || button.Tag is not NookItem item)return;
         var current=e.GetPosition(this);if(Math.Abs(current.X-_mouseDown.X)<SystemParameters.MinimumHorizontalDragDistance && Math.Abs(current.Y-_mouseDown.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+        BeginIconDrag(button, item);
+    }
+    private void BeginIconDrag(Button button, NookItem item)
+    {
         _dragging=true;var restoreOnDesktop=false;
         var data=new DataObject();data.SetData(ItemFormat,item.Id);
         QueryContinueDragEventHandler query=(_,args)=>{

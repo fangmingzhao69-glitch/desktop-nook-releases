@@ -93,7 +93,7 @@ public partial class MainWindow
     }
     private void UpdateSizingLayout()
     {
-        if(Surface is null||ResizeHandles is null)return;
+        if(Surface is null||ResizeHandles is null || WindowState == WindowState.Minimized)return;
         // Every mode changes the viewport, never the icon/text scale. Aspect lock
         // constrains the window shape only; available space controls row/column count.
         Surface.Width=Math.Max(1,(ActualWidth>0?ActualWidth:Width)/ContentScale);

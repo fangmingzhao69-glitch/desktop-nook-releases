@@ -8,12 +8,23 @@ using DesktopNook.Core;
 
 namespace DesktopNook.App;
 
-// After a long idle interval the old renderer and its native heaps can exit.
-// The new instance needs only a taskbar button, a tray icon and the wake events.
+// A parked or quiet panel hands its shell entry points to a smaller process.
+// Only the holder of the existing single-instance mutex may open the store.
 internal static class StandbyHost
 {
     private const string Ticket = "DESKTOPNOOK_STANDBY_TICKET";
     private const string State = "DESKTOPNOOK_STANDBY_STATE";
+    internal sealed record PanelInput(uint Message, double X, double Y, nint Value, string? ItemId, int Width, int Height);
+    internal static PanelInput? Input { get; set; }
+    internal static Exception? LaunchFailure { get; set; }
+    private static StandbyWindow? _cover;
+    internal static bool HasCover => _cover is not null;
+    internal static void FinishReplacement()
+    {
+        var cover = _cover;
+        _cover = null;
+        cover?.ReleaseReplacement();
+    }
     private static Mutex? Ownership { get; set; }
     private static TaskbarAppearanceSession? Appearance { get; set; }
     internal static bool Resuming { get; private set; }
@@ -80,6 +91,7 @@ internal static class StandbyHost
         }
         finally
         {
+            FinishReplacement();
             Appearance?.Stop();
             Ownership?.ReleaseMutex();
             Ownership?.Dispose();
@@ -103,7 +115,7 @@ internal static class StandbyHost
     private static string EventName(string ticket, string action) =>
         @"Local\DesktopNook-Standby-" + ticket + "-" + action;
 
-    internal static async Task<bool> PrepareAsync(string? category, double offset, string? icon, Func<bool> canCommit)
+    internal static async Task<bool> PrepareAsync(string? category, double offset, string? icon, string? frameName, bool visible, Func<bool> canCommit)
     {
         string ticket = Guid.NewGuid().ToString("N");
         using var ready = new EventWaitHandle(false, EventResetMode.AutoReset, EventName(ticket, "ready"));
@@ -120,7 +132,7 @@ internal static class StandbyHost
         }
         launch.Environment[Ticket] = ticket;
         launch.Environment[State] = string.Join('\n', offset.ToString("R", CultureInfo.InvariantCulture),
-            App.Options.CloseEndsProcess, icon, category);
+            App.Options.CloseEndsProcess, icon, frameName, visible, category);
         using var child = Process.Start(launch);
         if (child is null) return false;
         bool confirmed = false;
@@ -141,10 +153,10 @@ internal static class StandbyHost
             (args.Length == 4 && args[3] != "--fast-standby"))) return false;
         string root = sandbox ?? DataPaths.InstallationRoot;
         string signature = DataPaths.Signature(sandbox ?? DataPaths.LegacyRoot);
-        string[] parts = state.Split('\n', 4);
-        if (parts.Length != 4 || !double.TryParse(parts[0], CultureInfo.InvariantCulture, out double offset)) return false;
+        string[] parts = state.Split('\n', 6);
+        if (parts.Length != 6 || !double.TryParse(parts[0], CultureInfo.InvariantCulture, out double offset)) return false;
         Offset = offset;
-        Category = string.IsNullOrEmpty(parts[3]) ? null : parts[3];
+        Category = string.IsNullOrEmpty(parts[5]) ? null : parts[5];
         using var ready = EventWaitHandle.OpenExisting(EventName(ticket, "ready"));
         using var commit = EventWaitHandle.OpenExisting(EventName(ticket, "commit"));
         using var cancel = EventWaitHandle.OpenExisting(EventName(ticket, "cancel"));
@@ -154,7 +166,9 @@ internal static class StandbyHost
         // still signals the owner instead of opening another writable store.
         var mutex = Mutex.OpenExisting(@"Local\DesktopNook-" + signature);
         var dispatcher = Dispatcher.CurrentDispatcher;
+        using var launcher = LauncherFrame.Open(parts[3], sandbox is null ? root : Path.Combine(root, "Data"));
         using var source = new StandbyWindow(sandbox, parts[2], parts[1] == bool.TrueString);
+        source.SetPanel(launcher);
         ready.Set();
         if (WaitHandle.WaitAny([cancel, commit], TimeSpan.FromSeconds(15)) != 1)
         {
@@ -176,8 +190,9 @@ internal static class StandbyHost
         void Quit() { exiting = true; Finish(); }
         _requestRuntime = Finish;
         source.Show(Wake, () => { OpenSettingsOnWake = true; Wake(); }, Quit);
+        if (parts[4] == bool.TrueString) source.Toggle();
         var wakeRegistration = ThreadPool.RegisterWaitForSingleObject(activate,
-            (_, _) => dispatcher.BeginInvoke(Wake), null, Timeout.Infinite, true);
+            (_, _) => dispatcher.BeginInvoke(() => { if (frame.Continue) source.Toggle(); }), null, Timeout.Infinite, false);
         var stopRegistration = ThreadPool.RegisterWaitForSingleObject(stop,
             (_, _) => dispatcher.BeginInvoke(Quit), null, Timeout.Infinite, true);
         try
@@ -211,7 +226,14 @@ internal static class StandbyHost
             wakeRegistration.Unregister(null);
             stopRegistration.Unregister(null);
         }
-        return !exiting && !stop.WaitOne(0);
+        bool resume = !exiting && !stop.WaitOne(0);
+        if (resume && source.Expanded)
+        {
+            _wake = true;
+            source.AwaitReplacement();
+            _cover = source;
+        }
+        return resume;
     }
 
 }
@@ -220,6 +242,36 @@ public partial class MainWindow
 {
     private readonly DispatcherTimer _standbyTimer = new(DispatcherPriority.ApplicationIdle);
     private bool _preparingStandby;
+    private readonly DispatcherTimer _quietPanel = new(DispatcherPriority.ApplicationIdle)
+    {
+        Interval = TimeSpan.FromSeconds(15)
+    };
+
+    private long _lastInput;
+    private void RestartQuietInterval()
+    {
+        _lastInput++;
+        _quietPanel.Stop();
+        if (WindowState == WindowState.Normal && CanCacheLauncher)
+            _quietPanel.Start();
+    }
+
+    private bool CanCompactPanel() =>
+        IsActive && WindowState == WindowState.Normal && !_shutter.Active && !PresentationPending &&
+        !_restoringStandby && !_resizing && !_notesSplitting && !_showNotesArchive &&
+        _latestRelease is null &&
+        !IsMouseCaptureWithin && !_notesSearchLayer.IsKeyboardFocusWithin &&
+        System.Windows.Input.Mouse.Captured is null &&
+        System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase &&
+        !_notesScroll.IsKeyboardFocusWithin && CanCacheLauncher;
+
+    private bool EligibleForTransfer(bool visible) =>
+        (visible ? CanCompactPanel() : WindowState == WindowState.Minimized && ContentParked) &&
+        !_hidePending && !_allowExit &&
+        !_closePending && !_dragging && _interactions == 0 && _menus == 0 && !_onlineBusy &&
+        !_storageMoving && !_notesDirty && !_notesComposing && _notesWrite is null &&
+        !_startingTaskbarAppearance && _taskbarAppearance?.HasPreview != true &&
+        BilliardsController.Current?.Running != true && Application.Current.Windows.Count == 1;
 
     private void ScheduleStandby()
     {
@@ -230,24 +282,26 @@ public partial class MainWindow
         _standbyTimer.Start();
     }
 
-    private bool CanEnterStandby() =>
-        WindowState == WindowState.Minimized && ContentParked && !_hidePending && !_allowExit &&
-        !_closePending && !_dragging && _interactions == 0 && _menus == 0 && !_onlineBusy &&
-        !_storageMoving && !_notesDirty && !_notesComposing && _notesWrite is null &&
-        !_startingTaskbarAppearance && _taskbarAppearance?.HasPreview != true &&
-        BilliardsController.Current?.Running != true && Application.Current.Windows.Count == 1;
-
     private async void EnterStandby(object? sender, EventArgs args)
     {
-        if (_preparingStandby || !CanEnterStandby()) return;
+        bool visible = ReferenceEquals(sender, _quietPanel);
+        if (_preparingStandby || !EligibleForTransfer(visible)) return;
         if (!App.IsSandbox && !string.Equals(Path.GetFullPath(Store.DataDirectory), Path.GetFullPath(DataPaths.InstallationRoot),
             StringComparison.OrdinalIgnoreCase)) return;
         _preparingStandby = true;
         try
         {
+            if (visible)
+            {
+                RememberPanelLocation();
+                PrepareLauncherFrame();
+                if (_launcherFrame is null) return;
+            }
+            var previousInput = _lastInput;
             var icon = ShellIconLocation?.EndsWith(",0", StringComparison.Ordinal) == true ? ShellIconLocation[..^2] : null;
-            bool ready = await StandbyHost.PrepareAsync(_activeCategory, IconsScroll.VerticalOffset, icon,
-                () => CanEnterStandby() && StopTaskbarAppearance());
+            bool ready = await StandbyHost.PrepareAsync(_activeCategory, IconsScroll.VerticalOffset, icon, _launcherFrame?.Name, visible,
+                () => _lastInput == previousInput && EligibleForTransfer(visible) &&
+                    (!visible || _launcherFrame?.Current == true) && StopTaskbarAppearance());
             if (!ready) return;
             _standbyTimer.Stop();
             _allowExit = true;
@@ -257,6 +311,14 @@ public partial class MainWindow
         {
             SetStatus("待机准备失败，将保持当前窗口。");
         }
-        finally { _preparingStandby = false; }
+        finally
+        {
+            _preparingStandby = false;
+            if (visible)
+            {
+                _launcherFrame?.Dispose();
+                _launcherFrame = null;
+            }
+        }
     }
 }

@@ -36,7 +36,15 @@ public partial class MainWindow
         PreviewKeyDown+=(_,_)=>_shutter.InvalidateSnapshot();
         SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(MotionWindowMessage);
         UiMotion.ModeChanged+=OnMotionModeChanged;
+        LocationChanged += (_, _) => RememberPanelLocation();
+        ContentRendered += (_, _) => RememberPanelLocation();
+        Closed += (_, _) => _launcherFrame?.Dispose();
         _standbyTimer.Tick += EnterStandby;
+        _quietPanel.Tick += EnterStandby;
+        PreviewMouseDown += (_, _) => RestartQuietInterval();
+        PreviewMouseWheel += (_, _) => RestartQuietInterval();
+        PreviewKeyDown += (_, _) => RestartQuietInterval();
+        Closed += (_, _) => _quietPanel.Stop();
         Closed += (_, _) => _standbyTimer.Stop();
         _idleRelease.Tick+=(_,_)=>ReleaseIdleResources();
         Closed+=(_,_)=>{_presentation.Dispose();_idleRelease.Stop();UiMotion.ModeChanged-=OnMotionModeChanged;_shutter.Stop();_shutter.ReleaseBuffer();};
@@ -83,6 +91,9 @@ public partial class MainWindow
     private void OpenPanelMotion()
     {
         _standbyTimer.Stop();
+        RestartQuietInterval();
+        _launcherFrame?.Dispose();
+        _launcherFrame = null;
         _idleRelease.Stop();EnsurePanelContent();RestoreNotesVisuals();UpdateSizingLayout();UpdateLayout();
         bool continuing = _hidePending && _shutter.Active && Opacity > 0;
         _hidePending=false;_hideRevision++;
@@ -90,13 +101,15 @@ public partial class MainWindow
         {
             if (WindowState == WindowState.Minimized) return;
             foreach(var icon in FindVisualChildren<ShellIcon>(Icons)){icon.Resume();icon.PrimeForReveal(this);}
-            if(animate)_shutter.Play(true);else _shutter.Stop();
+            if(animate && !StandbyHost.HasCover)_shutter.Play(true);else _shutter.Stop();
+            RememberPanelLocation();
             Opacity=1;
         }
         if(continuing)Start(true);else _presentation.Queue(Start);
     }
     private void ScheduleIdleRelease()
     {
+        _quietPanel.Stop();
         foreach(var icon in FindVisualChildren<ShellIcon>(Icons))icon.Pause();
         _idleRelease.Stop();_idleRelease.Start();
     }
@@ -104,7 +117,10 @@ public partial class MainWindow
     {
         if(WindowState!=WindowState.Minimized){_idleRelease.Stop();return;}
         if(_dragging||_interactions>0||_menus>0||_onlineBusy)return;
-        _idleRelease.Stop();ParkNotesVisuals();_shutter.ReleaseBuffer();ShellIntegration.TrimIdleIcons();
+        _idleRelease.Stop();
+        PrepareLauncherFrame();
+        foreach (var icon in FindVisualChildren<ShellIcon>(Icons)) icon.Pause();
+        ParkNotesVisuals();_shutter.ReleaseBuffer();ShellIntegration.TrimIdleIcons();
         if(LastMenu?.IsOpen!=true)LastMenu=null;
         // Detach the root from the native render target, retaining logical state
         // and the HWND used by the taskbar. No working-set manipulation.

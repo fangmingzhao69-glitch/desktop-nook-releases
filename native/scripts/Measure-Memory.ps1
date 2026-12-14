@@ -1,7 +1,7 @@
 param([string]$Executable=(Join-Path $PSScriptRoot '..\artifacts\win-x64\DesktopNook.exe'),[ValidateRange(1,100)][int]$Cycles=10,[string[]]$Variants=@('on-1','off-1','off-2','on-2'),[switch]$ProductionPlacement,[switch]$Software,[ValidateRange(0,200)][int]$NoteCards=0,
     [switch]$Standby, [switch]$FastStandby,
     [ValidateSet('Taskbar','Tray','Launch','Stop')][string]$WakeVia='Taskbar',
-    [ValidateRange(1,86400)][int]$StandbySeconds=60)
+    [ValidateRange(1,86400)][int]$StandbySeconds=60, [ValidateRange(1,3600)][int]$ExpandedSeconds=10)
 $ErrorActionPreference='Stop'
 Add-Type @"
 using System;using System.Runtime.InteropServices;
@@ -9,7 +9,11 @@ public static class AuditWindow {
 [StructLayout(LayoutKind.Sequential)]public struct Memory {public uint Size,Faults;public UIntPtr PeakWorking,Working,PeakPaged,Paged,PeakNonPaged,NonPaged,Pagefile,PeakPagefile,Private,PrivateWorking;public ulong SharedCommit;}
 [DllImport("psapi.dll",SetLastError=true)]public static extern bool GetProcessMemoryInfo(IntPtr process,ref Memory memory,uint size);
 [DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr h,int state);
-[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[StructLayout(LayoutKind.Sequential)]public struct Bounds {public int Left,Top,Right,Bottom;}
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window,out Bounds rect);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window,int message,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
+[DllImport("dwmapi.dll")] public static extern int DwmFlush();
 [DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,int message,IntPtr wParam,IntPtr lParam);
 }
 "@
@@ -89,6 +93,7 @@ if ($Standby) {
         Start-Sleep -Seconds $delay
         $held += $delay
     } while ($true)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     switch ($WakeVia) {
         'Taskbar' { [void][AuditWindow]::ShowWindowAsync($h,9) }
         'Tray' { [void][AuditWindow]::SendMessage($h,0x804a,[IntPtr]::Zero,[IntPtr]0x10400) }
@@ -98,12 +103,35 @@ if ($Standby) {
         }
     }
     if ($WakeVia -ne 'Stop') {
-        Start-Sleep -Seconds 4
-        $p.Refresh()
-        if (!$p.MainWindowHandle -or $p.MainWindowHandle -eq $h -or [AuditWindow]::IsIconic($p.MainWindowHandle)) {
-            throw "Standby wake failed via $WakeVia."
-        }
-        $samples += Sample "resumed-$WakeVia"
+        $bounds = [AuditWindow+Bounds]::new()
+        $reply = [IntPtr]::Zero
+        do {
+            $p.Refresh()
+            $window = $p.MainWindowHandle
+            $shown = $window -and ![AuditWindow]::IsIconic($window) -and
+                [AuditWindow]::GetWindowRect($window,[ref]$bounds) -and
+                ($bounds.Right-$bounds.Left) -gt 300 -and ($bounds.Bottom-$bounds.Top) -gt 200 -and
+                [AuditWindow]::SendMessageTimeout($window,0,[IntPtr]::Zero,[IntPtr]::Zero,2,25,[ref]$reply)
+            if (!$shown) { Start-Sleep -Milliseconds 10 }
+        } until ($shown -or $watch.ElapsedMilliseconds -gt 10000)
+        if (!$shown) { throw "Standby wake failed via $WakeVia." }
+        [void][AuditWindow]::DwmFlush()
+        $wakeMs = $watch.ElapsedMilliseconds
+        $samples += [pscustomobject]@{stage="presented-$WakeVia";elapsedMs=$wakeMs;nativePanel=($window -eq $h)}
+        $elapsed = 0
+        do {
+            $sample = Sample "expanded-${elapsed}s"
+            $samples += $sample
+            if ([AuditWindow]::IsIconic($window) -or $p.MainWindowHandle -ne $window) { throw 'Panel left foreground mode during verification.' }
+            if ($sample.privateWorkingSet -ge 50000000 -or $sample.private -ge 50000000) {
+                $sample | ConvertTo-Json
+                throw 'Expanded panel exceeded the 50 MB budget.'
+            }
+            if ($elapsed -ge $ExpandedSeconds) { break }
+            $delay = [Math]::Min(5, $ExpandedSeconds-$elapsed)
+            Start-Sleep -Seconds $delay
+            $elapsed += $delay
+        } while ($true)
     }
     if ((Get-FileHash -LiteralPath (Join-Path $data 'state.json')).Hash -ne $indexBefore -or
         ($NoteCards -and (Get-FileHash -LiteralPath $notesPath).Hash -ne $notesBefore)) {
