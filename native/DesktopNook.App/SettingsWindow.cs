@@ -222,6 +222,9 @@ internal sealed class SettingsWindow : Window
             case "常规":
                 Toggle("开机自启", _options.Enabled, enabled => _options.SetEnabled(enabled), !App.IsSandbox);
                 Toggle("关闭时结束进程", _options.CloseEndsProcess, enabled => _options.CloseEndsProcess = enabled);
+                Pick("收起后休眠", "Settings-Standby", _options.StandbyMinutes,
+                    StartupOptions.StandbyChoices, value => _options.StandbyMinutes = value);
+                Info("休眠可以减少后台内存占用，唤醒后首次编辑需要重新加载。");
                 Pick("添加图标默认视图", null, _options.DefaultCollectView,
                     [("icons", "图标"), ("details", "详细列表")], value => _options.DefaultCollectView = value);
                 ButtonRow("创建或刷新程序入口", () => ContinueWith(ActionAfterClose.RefreshEntry), enabled: !App.IsSandbox);

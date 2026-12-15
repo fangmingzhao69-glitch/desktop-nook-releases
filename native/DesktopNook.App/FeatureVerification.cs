@@ -142,7 +142,19 @@ internal static class FeatureVerification
             var themeSettings = new SettingsWindow(main);
             try
             {
-                themeSettings.SelectPage("外观"); themeSettings.Show(); await Layout();
+                themeSettings.SelectPage("常规");
+                themeSettings.Show();
+                await Layout();
+                var delay = Find<ComboBox>(themeSettings).Single(control =>
+                    AutomationProperties.GetAutomationId(control) == "Settings-Standby");
+                Check(delay.SelectedIndex == 0 && saved.StandbyMinutes == 0, "旧配置默认不休眠");
+                Snapshot(themeSettings, "standby-options");
+                delay.SelectedIndex = 2;
+                App.Options.PersistForUpdate();
+                Check(saved.StandbyMinutes == 15, "收起后休眠选项在升级保存后仍可读取");
+                delay.SelectedIndex = 0;
+                Check(saved.StandbyMinutes == 0, "可关闭收起后休眠");
+                themeSettings.SelectPage("外观"); await Layout();
                 Find<Button>(themeSettings).Single(button => AutomationProperties.GetAutomationId(button) == "Settings-Color-glass")
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Layout();

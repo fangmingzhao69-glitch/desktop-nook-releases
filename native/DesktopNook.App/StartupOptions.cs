@@ -10,6 +10,7 @@ internal sealed class StartupOptions(string runKey = @"Software\Microsoft\Window
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? UpdateChannel {get;set;}
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? VisualStyle {get;set;}
         [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public bool? PanelPinned {get;set;}
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int StandbyMinutes {get;set;}
     }
     private static Preferences? TryReadPreferences(string path)
     {
@@ -58,7 +59,27 @@ internal sealed class StartupOptions(string runKey = @"Software\Microsoft\Window
         return new() { CloseEndsProcess=CloseEndsProcess, WindowSize=ReadWindowSize(),
             CollectView=SavedCollectView, MotionMode=SavedMotionMode, PanelStyle=current?.PanelStyle,
             Theme=current?.Theme, ColorTheme=current?.ColorTheme, UpdateChannel=current?.UpdateChannel, VisualStyle=current?.VisualStyle,
-            PanelPinned=current?.PanelPinned };
+            PanelPinned=current?.PanelPinned, StandbyMinutes=current?.StandbyMinutes ?? 0 };
+    }
+
+    internal static readonly (int Value, string Label)[] StandbyChoices =
+        [(0, "不休眠"), (5, "5 分钟后"), (15, "15 分钟后"), (30, "30 分钟后")];
+
+    internal int StandbyMinutes
+    {
+        get
+        {
+            int value = ReadPreferences()?.StandbyMinutes ?? 0;
+            return StandbyChoices.Any(choice => choice.Value == value) ? value : 0;
+        }
+        set
+        {
+            if (!StandbyChoices.Any(choice => choice.Value == value))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            var preferences = Snapshot();
+            preferences.StandbyMinutes = value;
+            SavePreferences(preferences);
+        }
     }
 
     internal bool PanelPinned

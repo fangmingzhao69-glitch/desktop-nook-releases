@@ -39,7 +39,7 @@ if($NoteCards -gt 0){
     [IO.File]::WriteAllText((Join-Path $noteData 'notes.json'),($notes|ConvertTo-Json -Depth 8))
 }
 if ($Standby) {
-    $preferences = @{ CloseEndsProcess=$false; MotionMode=$mode; ColorTheme='glass'; PanelStyle='Aperture' }
+    $preferences = @{ CloseEndsProcess=$false; MotionMode=$mode; ColorTheme='glass'; PanelStyle='Aperture'; StandbyMinutes=5 }
     [IO.File]::WriteAllText((Join-Path $data 'preferences.json'), ($preferences | ConvertTo-Json))
     $appearance = Join-Path $data 'TaskbarAppearance'
     New-Item -ItemType Directory -Path $appearance | Out-Null
@@ -67,7 +67,8 @@ if ($Standby) {
     $indexBefore = (Get-FileHash -LiteralPath (Join-Path $data 'state.json')).Hash
     $notesPath = Join-Path $data 'Notes\notes.json'
     if ($NoteCards) { $notesBefore = (Get-FileHash -LiteralPath $notesPath).Hash }
-    if (!$old.WaitForExit(115000)) { throw 'The warm UI did not yield to standby.' }
+    $standbyTimeout = if ($FastStandby) { 30000 } else { 325000 }
+    if (!$old.WaitForExit($standbyTimeout)) { throw 'The warm UI did not yield to standby.' }
     $deadline = [datetime]::UtcNow.AddSeconds(10)
     do {
         Start-Sleep -Milliseconds 250

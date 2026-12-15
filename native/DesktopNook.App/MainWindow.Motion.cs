@@ -40,11 +40,6 @@ public partial class MainWindow
         ContentRendered += (_, _) => RememberPanelLocation();
         Closed += (_, _) => _launcherFrame?.Dispose();
         _standbyTimer.Tick += EnterStandby;
-        _quietPanel.Tick += EnterStandby;
-        PreviewMouseDown += (_, _) => RestartQuietInterval();
-        PreviewMouseWheel += (_, _) => RestartQuietInterval();
-        PreviewKeyDown += (_, _) => RestartQuietInterval();
-        Closed += (_, _) => _quietPanel.Stop();
         Closed += (_, _) => _standbyTimer.Stop();
         _idleRelease.Tick+=(_,_)=>ReleaseIdleResources();
         Closed+=(_,_)=>{_presentation.Dispose();_idleRelease.Stop();UiMotion.ModeChanged-=OnMotionModeChanged;_shutter.Stop();_shutter.ReleaseBuffer();};
@@ -91,7 +86,6 @@ public partial class MainWindow
     private void OpenPanelMotion()
     {
         _standbyTimer.Stop();
-        RestartQuietInterval();
         _launcherFrame?.Dispose();
         _launcherFrame = null;
         _idleRelease.Stop();EnsurePanelContent();RestoreNotesVisuals();UpdateSizingLayout();UpdateLayout();
@@ -109,7 +103,6 @@ public partial class MainWindow
     }
     private void ScheduleIdleRelease()
     {
-        _quietPanel.Stop();
         foreach(var icon in FindVisualChildren<ShellIcon>(Icons))icon.Pause();
         _idleRelease.Stop();_idleRelease.Start();
     }
@@ -118,15 +111,21 @@ public partial class MainWindow
         if(WindowState!=WindowState.Minimized){_idleRelease.Stop();return;}
         if(_dragging||_interactions>0||_menus>0||_onlineBusy)return;
         _idleRelease.Stop();
-        PrepareLauncherFrame();
-        foreach (var icon in FindVisualChildren<ShellIcon>(Icons)) icon.Pause();
-        ParkNotesVisuals();_shutter.ReleaseBuffer();ShellIntegration.TrimIdleIcons();
+        int standbyMinutes = App.Options.StandbyMinutes;
+        if (standbyMinutes > 0)
+        {
+            PrepareLauncherFrame();
+            foreach (var icon in FindVisualChildren<ShellIcon>(Icons)) icon.Pause();
+            ParkNotesVisuals();
+        }
+        _shutter.ReleaseBuffer();
+        ShellIntegration.TrimIdleIcons();
         if(LastMenu?.IsOpen!=true)LastMenu=null;
         // Detach the root from the native render target, retaining logical state
         // and the HWND used by the taskbar. No working-set manipulation.
         if(_suspendedSource is null&&HwndSource.FromHwnd(new WindowInteropHelper(this).Handle) is HwndSource source&&source.RootVisual is not null)
         {_suspendedSource=source;_suspendedRoot=source.RootVisual;source.RootVisual=null;if(source.CompositionTarget is HwndTarget target){_awakeRenderMode=target.RenderMode;target.RenderMode=RenderMode.SoftwareOnly;}}
-        if (ContentParked) ScheduleStandby();
+        if (ContentParked) ScheduleStandby(standbyMinutes);
     }
     internal void BeginHidePanel()
     {

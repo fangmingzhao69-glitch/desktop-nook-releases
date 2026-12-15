@@ -91,7 +91,8 @@ public partial class MainWindow : Window
             ScheduleIdleRelease();
             Dispatcher.BeginInvoke(async () =>
             {
-                if (WindowState != WindowState.Minimized || ContentParked || !CanCacheLauncher) return;
+                if (WindowState != WindowState.Minimized || ContentParked ||
+                    App.Options.StandbyMinutes == 0 || !CanCacheLauncher) return;
                 await TaskbarPlacement.FindAsync();
                 if (WindowState == WindowState.Minimized && !ContentParked) PrepareInitialLauncher();
             }, System.Windows.Threading.DispatcherPriority.ContextIdle);
